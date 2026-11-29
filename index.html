@@ -5115,16 +5115,61 @@
         <input type="text" id="holiday-input-desc" placeholder="Keterangan (contoh: Wisuda UNAMA, Dies Natalis, Tanggal Merah)"
           style="width: 100%; padding: 9px 10px; border-radius: 8px; border: 1.5px solid var(--border); background: var(--bg-elevated); color: var(--text); font-size: 0.84rem; box-sizing: border-box;">
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
-          <select id="holiday-input-category" style="padding: 8px 10px; border-radius: 8px; border: 1.5px solid var(--border); background: var(--bg-elevated); color: var(--text); font-size: 0.82rem;">
-            <option value="KEGIATAN_KAMPUS">Libur Kegiatan Kampus (Wisuda, dll)</option>
-            <option value="TANGGAL_MERAH">Tanggal Merah Nasional</option>
-            <option value="CUTI_BERSAMA">Cuti Bersama / Libur Akademik</option>
-          </select>
-          <select id="holiday-input-campus" style="padding: 8px 10px; border-radius: 8px; border: 1.5px solid var(--border); background: var(--bg-elevated); color: var(--text); font-size: 0.82rem;">
-            <option value="Semua">Semua Kampus (Kobar &amp; Thehok)</option>
-            <option value="Kobar">Khusus Kampus Kobar</option>
-            <option value="Thehok">Khusus Kampus Thehok</option>
-          </select>
+          <div>
+            <label style="display: block; font-size: 0.74rem; font-weight: 600; color: var(--text-muted); margin-bottom: 3px;">Kategori Libur</label>
+            <div class="custom-select-wrapper" id="wrapper-holiday-category" style="width: 100%;">
+              <div class="custom-select-trigger" tabindex="0" role="button" aria-haspopup="listbox"
+                onclick="toggleCustomSelect('holiday-category', event)" style="width: 100%; box-sizing: border-box;">
+                <span class="custom-select-label" id="label-holiday-category" style="font-size: 0.82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Libur Kegiatan Kampus (Wisuda, dll)</span>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink: 0;">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+              </div>
+              <div class="aslab-list-container custom-select-dropdown" id="dropdown-holiday-category">
+                <div class="aslab-list-item active" data-value="KEGIATAN_KAMPUS"
+                  onclick="window.selectHolidayCustomOption('category', 'KEGIATAN_KAMPUS', 'Libur Kegiatan Kampus (Wisuda, dll)')">
+                  Libur Kegiatan Kampus (Wisuda, dll)
+                </div>
+                <div class="aslab-list-item" data-value="TANGGAL_MERAH"
+                  onclick="window.selectHolidayCustomOption('category', 'TANGGAL_MERAH', 'Tanggal Merah Nasional')">
+                  Tanggal Merah Nasional
+                </div>
+                <div class="aslab-list-item" data-value="CUTI_BERSAMA"
+                  onclick="window.selectHolidayCustomOption('category', 'CUTI_BERSAMA', 'Cuti Bersama / Libur Akademik')">
+                  Cuti Bersama / Libur Akademik
+                </div>
+              </div>
+              <input type="hidden" id="holiday-input-category" value="KEGIATAN_KAMPUS">
+            </div>
+          </div>
+
+          <div>
+            <label style="display: block; font-size: 0.74rem; font-weight: 600; color: var(--text-muted); margin-bottom: 3px;">Cakupan Kampus</label>
+            <div class="custom-select-wrapper" id="wrapper-holiday-campus" style="width: 100%;">
+              <div class="custom-select-trigger" tabindex="0" role="button" aria-haspopup="listbox"
+                onclick="toggleCustomSelect('holiday-campus', event)" style="width: 100%; box-sizing: border-box;">
+                <span class="custom-select-label" id="label-holiday-campus" style="font-size: 0.82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Semua Kampus (Kobar &amp; Thehok)</span>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink: 0;">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+              </div>
+              <div class="aslab-list-container custom-select-dropdown" id="dropdown-holiday-campus">
+                <div class="aslab-list-item active" data-value="Semua"
+                  onclick="window.selectHolidayCustomOption('campus', 'Semua', 'Semua Kampus (Kobar & Thehok)')">
+                  Semua Kampus (Kobar &amp; Thehok)
+                </div>
+                <div class="aslab-list-item" data-value="Kobar"
+                  onclick="window.selectHolidayCustomOption('campus', 'Kobar', 'Khusus Kampus Kobar')">
+                  Khusus Kampus Kobar
+                </div>
+                <div class="aslab-list-item" data-value="Thehok"
+                  onclick="window.selectHolidayCustomOption('campus', 'Thehok', 'Khusus Kampus Thehok')">
+                  Khusus Kampus Thehok
+                </div>
+              </div>
+              <input type="hidden" id="holiday-input-campus" value="Semua">
+            </div>
+          </div>
         </div>
         <button type="button" class="btn btn-primary" id="btn-submit-add-holiday" onclick="window.submitAddHolidayAction()"
           style="padding: 9px 14px; font-size: 0.84rem; font-weight: 700; border-radius: 8px; cursor: pointer;">

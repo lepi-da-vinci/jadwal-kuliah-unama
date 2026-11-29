@@ -24021,6 +24021,23 @@ window.renderHolidayManagerList = function () {
   }).join('');
 };
 
+window.selectHolidayCustomOption = function (fieldType, value, label) {
+  const inputEl = document.getElementById(`holiday-input-${fieldType}`);
+  const labelEl = document.getElementById(`label-holiday-${fieldType}`);
+  const dropdownEl = document.getElementById(`dropdown-holiday-${fieldType}`);
+  if (inputEl) inputEl.value = value;
+  if (labelEl) labelEl.textContent = label;
+  if (dropdownEl) {
+    dropdownEl.querySelectorAll('.aslab-list-item').forEach(item => {
+      const itemVal = item.getAttribute('data-value') || '';
+      item.classList.toggle('active', itemVal === value);
+    });
+    dropdownEl.classList.remove('open');
+    const wrapper = dropdownEl.closest('.custom-select-wrapper');
+    if (wrapper) wrapper.style.zIndex = '';
+  }
+};
+
 window.submitAddHolidayAction = async function () {
   const startEl = document.getElementById('holiday-input-start');
   const endEl = document.getElementById('holiday-input-end');
