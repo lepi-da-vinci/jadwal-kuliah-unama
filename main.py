@@ -4950,6 +4950,72 @@ def delete_absensi(id_absensi: int, admin: str = Depends(verify_admin_token)):
             cursor.close()
             conn.close()
 
+# ==================== KALENDER HARI LIBUR & TANGGAL MERAH (NON-ADMIN) ====================
+
+class HolidayCreateRequest(BaseModel):
+    tanggal: str
+    tanggal_akhir: str | None = None
+    keterangan: str
+    kategori: str = "KEGIATAN_KAMPUS"
+    kampus: str = "Semua"
+    created_by: str | None = "Tim Operasional"
+
+@app.get("/api/holidays")
+def get_holidays_endpoint():
+    """Mengambil seluruh daftar tanggal merah & libur kegiatan kampus (tanpa login Admin)."""
+    try:
+        rows = scraper.list_all_holidays()
+        try:
+            from zoneinfo import ZoneInfo
+            today_str = datetime.datetime.now(ZoneInfo("Asia/Jakarta")).strftime("%Y-%m-%d")
+        except Exception:
+            today_str = (datetime.datetime.utcnow() + datetime.timedelta(hours=7)).strftime("%Y-%m-%d")
+        holidays_map = {}
+        for r in rows:
+            holidays_map.setdefault(r["tanggal"], []).append(r)
+        return {
+            "status": "success",
+            "today": today_str,
+            "today_holidays": holidays_map.get(today_str, []),
+            "holidays_map": holidays_map,
+            "data": rows
+        }
+    except Exception as e:
+        return {"status": "error", "message": str(e), "data": [], "holidays_map": {}}
+
+@app.post("/api/holidays")
+def add_holiday_endpoint(req: HolidayCreateRequest):
+    """Menambahkan tanggal merah atau hari libur kegiatan kampus seperti Wisuda (tanpa login Admin)."""
+    try:
+        saved_dates = scraper.add_holiday_entries(
+            tanggal_mulai=req.tanggal,
+            keterangan=req.keterangan,
+            kategori=req.kategori,
+            kampus=req.kampus,
+            tanggal_akhir=req.tanggal_akhir,
+            created_by=req.created_by or "Tim Operasional"
+        )
+        return {
+            "status": "success",
+            "message": f"Hari libur '{req.keterangan.strip()}' berhasil disimpan untuk {len(saved_dates)} hari ({', '.join(saved_dates[:3])}{'...' if len(saved_dates) > 3 else ''}). Notifikasi WA otomatis dinonaktifkan pada tanggal tersebut.",
+            "dates": saved_dates
+        }
+    except ValueError as ve:
+        return {"status": "error", "message": str(ve)}
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
+
+@app.delete("/api/holidays/{id_libur}")
+def delete_holiday_endpoint(id_libur: int):
+    """Menghapus entri hari libur berdasarkan ID (tanpa login Admin)."""
+    try:
+        ok = scraper.delete_holiday_entry(id_libur)
+        if ok:
+            return {"status": "success", "message": "Jadwal libur berhasil dihapus."}
+        return {"status": "error", "message": "Data hari libur tidak ditemukan."}
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
+
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 

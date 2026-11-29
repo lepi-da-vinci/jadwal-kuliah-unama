@@ -1,3 +1,33 @@
+      <!-- Banner Info Hari Libur / Tanggal Merah / Kegiatan Kampus -->
+      <div id="holiday-info-banner" style="display: none; margin-bottom: 14px; padding: 14px 18px; border-radius: 14px; background: linear-gradient(135deg, rgba(239, 68, 68, 0.12), rgba(245, 158, 11, 0.1)); border: 1.5px solid rgba(239, 68, 68, 0.35); box-shadow: 0 4px 14px rgba(239, 68, 68, 0.08);">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+          <div style="display: flex; align-items: flex-start; gap: 12px; flex: 1; min-width: 240px;">
+            <div style="width: 38px; height: 38px; border-radius: 10px; background: rgba(239, 68, 68, 0.16); color: #dc2626; display: flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 2px;">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                <line x1="16" y1="2" x2="16" y2="6"></line>
+                <line x1="8" y1="2" x2="8" y2="6"></line>
+                <line x1="3" y1="10" x2="21" y2="10"></line>
+                <line x1="9" y1="15" x2="15" y2="15"></line>
+              </svg>
+            </div>
+            <div>
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <span id="holiday-banner-badge" style="font-size: 0.72rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; padding: 2px 8px; border-radius: 6px; background: #dc2626; color: #ffffff;">HARI LIBUR</span>
+                <span id="holiday-banner-title" style="font-size: 0.98rem; font-weight: 700; color: var(--text);">Hari Ini Libur</span>
+              </div>
+              <div id="holiday-banner-desc" style="font-size: 0.84rem; color: var(--text-muted); margin-top: 4px; line-height: 1.45;">
+                Notifikasi WhatsApp otomatis dinonaktifkan untuk tanggal ini.
+              </div>
+            </div>
+          </div>
+          <button type="button" onclick="window.openHolidayManagerDirectly()"
+            style="padding: 8px 14px; font-size: 0.82rem; font-weight: 600; border-radius: 9px; border: 1px solid rgba(239, 68, 68, 0.4); background: var(--bg-card, #fff); color: #dc2626; cursor: pointer; flex-shrink: 0;">
+            Atur Hari Libur
+          </button>
+        </div>
+      </div>
+
       <!-- Status Penggunaan Ruangan Section (With Fullscreen Mode) -->
       <div id="section-status-ruangan" class="status-ruangan-section">
         <div class="status-ruangan-header">

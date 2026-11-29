@@ -596,6 +596,70 @@ def init_db_schema():
         cursor.execute("SHOW COLUMNS FROM jadwal LIKE 'is_locked'")
         if not cursor.fetchone():
             cursor.execute("ALTER TABLE jadwal ADD COLUMN is_locked TINYINT(1) DEFAULT 0")
+
+        # ─── TABEL HARI LIBUR & TANGGAL MERAH (NON-ADMIN ACCESSIBLE) ───
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS hari_libur (
+                id_libur INT AUTO_INCREMENT PRIMARY KEY,
+                tanggal DATE NOT NULL,
+                keterangan VARCHAR(255) NOT NULL,
+                kategori VARCHAR(40) DEFAULT 'KEGIATAN_KAMPUS',
+                kampus VARCHAR(30) DEFAULT 'Semua',
+                created_by VARCHAR(60) DEFAULT 'Tim Operasional',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE KEY uniq_libur_tgl_kampus (tanggal, kampus),
+                INDEX idx_libur_tanggal (tanggal)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+        """)
+
+        # Auto-seed Tanggal Merah Nasional Indonesia 2026 & 2027 (sekali saja saat pertama kali inisialisasi)
+        cursor.execute("SELECT nilai FROM konfigurasi_sistem WHERE kunci = 'holidays_seeded_v1' LIMIT 1")
+        if not cursor.fetchone():
+            national_holidays_2026_2027 = [
+                # 2026
+                ("2026-01-01", "Tahun Baru 2026 Masehi", "TANGGAL_MERAH", "Semua"),
+                ("2026-01-16", "Isra Mikraj Nabi Muhammad SAW", "TANGGAL_MERAH", "Semua"),
+                ("2026-02-17", "Tahun Baru Imlek 2577 Kongzili", "TANGGAL_MERAH", "Semua"),
+                ("2026-03-19", "Hari Suci Nyepi Tahun Baru Saka 1948", "TANGGAL_MERAH", "Semua"),
+                ("2026-03-20", "Hari Raya Idul Fitri 1447 Hijriah", "TANGGAL_MERAH", "Semua"),
+                ("2026-03-21", "Hari Raya Idul Fitri 1447 Hijriah", "TANGGAL_MERAH", "Semua"),
+                ("2026-04-03", "Wafat Yesus Kristus", "TANGGAL_MERAH", "Semua"),
+                ("2026-04-05", "Hari Kebangkitan Yesus Kristus (Paskah)", "TANGGAL_MERAH", "Semua"),
+                ("2026-05-01", "Hari Buruh Internasional", "TANGGAL_MERAH", "Semua"),
+                ("2026-05-14", "Kenaikan Yesus Kristus", "TANGGAL_MERAH", "Semua"),
+                ("2026-05-27", "Hari Raya Idul Adha 1447 Hijriah", "TANGGAL_MERAH", "Semua"),
+                ("2026-05-31", "Hari Raya Waisak 2570 BE", "TANGGAL_MERAH", "Semua"),
+                ("2026-06-01", "Hari Lahir Pancasila", "TANGGAL_MERAH", "Semua"),
+                ("2026-06-16", "Tahun Baru Islam 1448 Hijriah", "TANGGAL_MERAH", "Semua"),
+                ("2026-08-17", "Hari Kemerdekaan Republik Indonesia", "TANGGAL_MERAH", "Semua"),
+                ("2026-08-25", "Maulid Nabi Muhammad SAW", "TANGGAL_MERAH", "Semua"),
+                ("2026-12-25", "Hari Raya Natal", "TANGGAL_MERAH", "Semua"),
+                # 2027
+                ("2027-01-01", "Tahun Baru 2027 Masehi", "TANGGAL_MERAH", "Semua"),
+                ("2027-01-05", "Isra Mikraj Nabi Muhammad SAW", "TANGGAL_MERAH", "Semua"),
+                ("2027-02-06", "Tahun Baru Imlek 2578 Kongzili", "TANGGAL_MERAH", "Semua"),
+                ("2027-03-09", "Hari Suci Nyepi Tahun Baru Saka 1949", "TANGGAL_MERAH", "Semua"),
+                ("2027-03-10", "Hari Raya Idul Fitri 1448 Hijriah", "TANGGAL_MERAH", "Semua"),
+                ("2027-03-11", "Hari Raya Idul Fitri 1448 Hijriah", "TANGGAL_MERAH", "Semua"),
+                ("2027-03-26", "Wafat Yesus Kristus", "TANGGAL_MERAH", "Semua"),
+                ("2027-03-28", "Hari Kebangkitan Yesus Kristus (Paskah)", "TANGGAL_MERAH", "Semua"),
+                ("2027-05-01", "Hari Buruh Internasional", "TANGGAL_MERAH", "Semua"),
+                ("2027-05-06", "Kenaikan Yesus Kristus", "TANGGAL_MERAH", "Semua"),
+                ("2027-05-16", "Hari Raya Idul Adha 1448 Hijriah", "TANGGAL_MERAH", "Semua"),
+                ("2027-05-20", "Hari Raya Waisak 2571 BE", "TANGGAL_MERAH", "Semua"),
+                ("2027-06-01", "Hari Lahir Pancasila", "TANGGAL_MERAH", "Semua"),
+                ("2027-06-06", "Tahun Baru Islam 1449 Hijriah", "TANGGAL_MERAH", "Semua"),
+                ("2027-08-15", "Maulid Nabi Muhammad SAW", "TANGGAL_MERAH", "Semua"),
+                ("2027-08-17", "Hari Kemerdekaan Republik Indonesia", "TANGGAL_MERAH", "Semua"),
+                ("2027-12-25", "Hari Raya Natal", "TANGGAL_MERAH", "Semua"),
+            ]
+            cursor.executemany(
+                "INSERT IGNORE INTO hari_libur (tanggal, keterangan, kategori, kampus, created_by) VALUES (%s, %s, %s, %s, 'Sistem')",
+                national_holidays_2026_2027
+            )
+            cursor.execute(
+                "INSERT IGNORE INTO konfigurasi_sistem (kunci, nilai, keterangan) VALUES ('holidays_seeded_v1', '1', 'Penanda seeding awal tanggal merah nasional')"
+            )
         # ─────────────────────────────────────────────────────────────
 
         conn.commit()
@@ -604,6 +668,145 @@ def init_db_schema():
         print("[Database] Skema tabel & master data berhasil divalidasi!")
     except Exception as e:
         print(f"[Database] Info skema: {e}")
+
+
+def get_holidays_for_date(tanggal_str: str, conn=None, cursor=None):
+    """Mengembalikan daftar record hari libur untuk tanggal tertentu (format YYYY-MM-DD)."""
+    if not tanggal_str:
+        return []
+    should_close = False
+    if not conn or not cursor:
+        conn = get_db()
+        cursor = conn.cursor(dictionary=True)
+        should_close = True
+    try:
+        cursor.execute(
+            "SELECT id_libur, tanggal, keterangan, kategori, kampus, created_by FROM hari_libur WHERE tanggal = %s ORDER BY id_libur ASC",
+            (str(tanggal_str)[:10],)
+        )
+        rows = cursor.fetchall()
+        out = []
+        for r in rows:
+            if isinstance(r, dict):
+                item = dict(r)
+            else:
+                item = {
+                    "id_libur": r[0], "tanggal": r[1], "keterangan": r[2],
+                    "kategori": r[3], "kampus": r[4], "created_by": r[5]
+                }
+            item["tanggal"] = str(item["tanggal"])[:10]
+            out.append(item)
+        return out
+    except Exception:
+        return []
+    finally:
+        if should_close:
+            try:
+                cursor.close()
+                conn.close()
+            except Exception:
+                pass
+
+
+def is_campus_holiday(tanggal_str: str, kampus: str = None, holidays_on_date=None, conn=None, cursor=None):
+    """
+    Memeriksa apakah tanggal (dan kampus opsional) merupakan hari libur.
+    Jika libur, mengembalikan dict info libur; jika tidak, mengembalikan None.
+    """
+    rows = holidays_on_date if holidays_on_date is not None else get_holidays_for_date(tanggal_str, conn=conn, cursor=cursor)
+    if not rows:
+        return None
+    target_k = (kampus or "").strip().lower()
+    for r in rows:
+        rk = (r.get("kampus") or "Semua").strip().lower()
+        if rk in ("semua", "all", ""):
+            return r
+        if target_k and (target_k in rk or rk in target_k):
+            return r
+    return None
+
+
+def list_all_holidays():
+    """Mengembalikan seluruh daftar hari libur / tanggal merah urut tanggal."""
+    conn = get_db()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute("""
+            SELECT id_libur, tanggal, keterangan, kategori, kampus, created_by, created_at
+            FROM hari_libur
+            ORDER BY tanggal ASC, id_libur ASC
+        """)
+        rows = cursor.fetchall()
+        for r in rows:
+            r["tanggal"] = str(r["tanggal"])[:10]
+            if r.get("created_at") and hasattr(r["created_at"], "strftime"):
+                r["created_at"] = r["created_at"].strftime("%Y-%m-%d %H:%M:%S")
+            else:
+                r["created_at"] = str(r.get("created_at") or "")
+        return rows
+    finally:
+        cursor.close()
+        conn.close()
+
+
+def add_holiday_entries(tanggal_mulai: str, keterangan: str, kategori: str = "KEGIATAN_KAMPUS", kampus: str = "Semua", tanggal_akhir: str = None, created_by: str = "Tim Operasional"):
+    """Menambahkan 1 hari libur atau rentang hari libur (tanggal_mulai s/d tanggal_akhir)."""
+    d_start = datetime.strptime(tanggal_mulai.strip()[:10], "%Y-%m-%d").date()
+    d_end = datetime.strptime(tanggal_akhir.strip()[:10], "%Y-%m-%d").date() if (tanggal_akhir and tanggal_akhir.strip()) else d_start
+    if d_end < d_start:
+        d_start, d_end = d_end, d_start
+    if (d_end - d_start).days > 60:
+        raise ValueError("Rentang tanggal libur maksimal 60 hari sekaligus.")
+
+    kat = (kategori or "KEGIATAN_KAMPUS").strip().upper()
+    if kat not in ("TANGGAL_MERAH", "KEGIATAN_KAMPUS", "CUTI_BERSAMA"):
+        kat = "KEGIATAN_KAMPUS"
+    kmp = (kampus or "Semua").strip()
+    if kmp.lower() in ("semua", "all", ""):
+        kmp = "Semua"
+    elif "kobar" in kmp.lower():
+        kmp = "Kobar"
+    elif "thehok" in kmp.lower():
+        kmp = "Thehok"
+
+    ket = (keterangan or "").strip()
+    if not ket:
+        raise ValueError("Keterangan libur wajib diisi (contoh: Wisuda UNAMA).")
+
+    conn = get_db()
+    cursor = conn.cursor()
+    saved_dates = []
+    try:
+        curr = d_start
+        while curr <= d_end:
+            tgl_s = curr.strftime("%Y-%m-%d")
+            cursor.execute(
+                """
+                INSERT INTO hari_libur (tanggal, keterangan, kategori, kampus, created_by)
+                VALUES (%s, %s, %s, %s, %s)
+                ON DUPLICATE KEY UPDATE keterangan = VALUES(keterangan), kategori = VALUES(kategori), created_by = VALUES(created_by)
+                """,
+                (tgl_s, ket, kat, kmp, (created_by or "Tim Operasional")[:60])
+            )
+            saved_dates.append(tgl_s)
+            curr += timedelta(days=1)
+        conn.commit()
+        return saved_dates
+    finally:
+        cursor.close()
+        conn.close()
+
+
+def delete_holiday_entry(id_libur: int):
+    conn = get_db()
+    cursor = conn.cursor()
+    try:
+        cursor.execute("DELETE FROM hari_libur WHERE id_libur = %s", (int(id_libur),))
+        conn.commit()
+        return cursor.rowcount > 0
+    finally:
+        cursor.close()
+        conn.close()
 
 
 def get_active_semester(conn=None, cursor=None):

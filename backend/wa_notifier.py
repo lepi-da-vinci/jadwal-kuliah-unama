@@ -4428,6 +4428,12 @@ def check_and_notify_info_mase():
         conn = scraper.get_db()
         cursor = conn.cursor(dictionary=True)
 
+        # Cek apakah hari ini adalah Hari Libur / Tanggal Merah / Kegiatan Kampus
+        today_holidays = scraper.get_holidays_for_date(today_str, conn=conn, cursor=cursor)
+        if scraper.is_campus_holiday(today_str, kampus=None, holidays_on_date=today_holidays):
+            # Libur seluruh kampus (Semua) -> hentikan semua notifikasi operasional Info Mase hari ini
+            return
+
         # 1. Ambil seluruh data master ruangan (Eksklusikan Gedung Pasca / S2 karena tidak dipegang Aslab/Asmot)
         cursor.execute("""
             SELECT id_ruangan, nama_ruangan, kampus
@@ -4492,6 +4498,8 @@ def check_and_notify_info_mase():
             nama_r = (row['nama_ruangan'] or '').strip()
             kampus_r = (row['kampus'] or '').strip()
             kampus_key = _normalize_kampus_key(kampus_r)
+            if today_holidays and scraper.is_campus_holiday(today_str, kampus=kampus_r, holidays_on_date=today_holidays):
+                continue
             is_lab_room = scraper.is_lab(nama_r)
 
             if not is_lab_room and kampus_key in ('kobar', 'thehok'):
@@ -4571,6 +4579,8 @@ def check_and_notify_info_mase():
                 nama_r = r['nama_ruangan']
                 kampus_r = r['kampus']
                 kampus_key = _normalize_kampus_key(kampus_r)
+                if today_holidays and scraper.is_campus_holiday(today_str, kampus=kampus_r, holidays_on_date=today_holidays):
+                    continue
                 is_lab_room = r.get('is_lab', False)
 
                 cat_item = format_info_mase_item(pesan_raw, nama_r, kampus_r, is_lab=is_lab_room)
@@ -4703,6 +4713,12 @@ def flush_pending_morning_alerts(force_now: bool = False):
         conn = scraper.get_db()
         cursor = conn.cursor(dictionary=True)
 
+        # Jika hari ini libur seluruh kampus (Semua) dan bukan force_now, tahan dulu notifikasi pagi
+        if not force_now:
+            today_holidays = scraper.get_holidays_for_date(today_str, conn=conn, cursor=cursor)
+            if scraper.is_campus_holiday(today_str, kampus=None, holidays_on_date=today_holidays):
+                return {"sent_recipients": 0, "total_items": 0}
+
         # Untuk tanggal HARI INI (today_str), pengiriman sudah ditangani dalam format standar
         # '*INFO MASE - OPERASIONAL KELAS*' / '*INFO MASE - JADWAL LAB*' oleh check_and_notify_info_mase().
         # Maka flush_pending_morning_alerts memfokuskan pengiriman pada tanggal MENDATANG (> today_str) agar tidak dobel.
@@ -4828,6 +4844,13 @@ def check_lab_schedules():
     try:
         conn = scraper.get_db()
         cursor = conn.cursor(dictionary=True)
+
+        # Cek apakah hari ini Hari Libur / Tanggal Merah / Kegiatan Kampus (misal Wisuda)
+        today_holidays = scraper.get_holidays_for_date(current_date, conn=conn, cursor=cursor)
+        if scraper.is_campus_holiday(current_date, kampus=None, holidays_on_date=today_holidays):
+            # Libur seluruh kampus -> jangan kirim pengingat Buka Lab, Tutup Lab, Hidupkan AC, maupun Matikan AC
+            return
+
         # 1. Ambil data Aslab
         cursor.execute("""
             SELECT a.no_wa, a.wa_lid, r.id_ruangan, r.nama_ruangan, r.kampus AS lokasi_kampus 
@@ -4870,6 +4893,8 @@ def check_lab_schedules():
         room_schedules = {}
         room_meta = {}
         for row in schedules:
+            if today_holidays and scraper.is_campus_holiday(current_date, kampus=row.get('kampus'), holidays_on_date=today_holidays):
+                continue
             id_ruangan = row['id_ruangan']
             room_meta[id_ruangan] = {'nama_ruangan': row['nama_ruangan'], 'kampus': row['kampus']}
             if id_ruangan not in room_schedules:

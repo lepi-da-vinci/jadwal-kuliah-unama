@@ -200,7 +200,37 @@
 
 
       <!-- STATUS RUANGAN & ACTIVE LAB PANEL -->
-            <!-- Status Penggunaan Ruangan Section (With Fullscreen Mode) -->
+            <!-- Banner Info Hari Libur / Tanggal Merah / Kegiatan Kampus -->
+      <div id="holiday-info-banner" style="display: none; margin-bottom: 14px; padding: 14px 18px; border-radius: 14px; background: linear-gradient(135deg, rgba(239, 68, 68, 0.12), rgba(245, 158, 11, 0.1)); border: 1.5px solid rgba(239, 68, 68, 0.35); box-shadow: 0 4px 14px rgba(239, 68, 68, 0.08);">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+          <div style="display: flex; align-items: flex-start; gap: 12px; flex: 1; min-width: 240px;">
+            <div style="width: 38px; height: 38px; border-radius: 10px; background: rgba(239, 68, 68, 0.16); color: #dc2626; display: flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 2px;">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                <line x1="16" y1="2" x2="16" y2="6"></line>
+                <line x1="8" y1="2" x2="8" y2="6"></line>
+                <line x1="3" y1="10" x2="21" y2="10"></line>
+                <line x1="9" y1="15" x2="15" y2="15"></line>
+              </svg>
+            </div>
+            <div>
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <span id="holiday-banner-badge" style="font-size: 0.72rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; padding: 2px 8px; border-radius: 6px; background: #dc2626; color: #ffffff;">HARI LIBUR</span>
+                <span id="holiday-banner-title" style="font-size: 0.98rem; font-weight: 700; color: var(--text);">Hari Ini Libur</span>
+              </div>
+              <div id="holiday-banner-desc" style="font-size: 0.84rem; color: var(--text-muted); margin-top: 4px; line-height: 1.45;">
+                Notifikasi WhatsApp otomatis dinonaktifkan untuk tanggal ini.
+              </div>
+            </div>
+          </div>
+          <button type="button" onclick="window.openHolidayManagerDirectly()"
+            style="padding: 8px 14px; font-size: 0.82rem; font-weight: 600; border-radius: 9px; border: 1px solid rgba(239, 68, 68, 0.4); background: var(--bg-card, #fff); color: #dc2626; cursor: pointer; flex-shrink: 0;">
+            Atur Hari Libur
+          </button>
+        </div>
+      </div>
+
+      <!-- Status Penggunaan Ruangan Section (With Fullscreen Mode) -->
       <div id="section-status-ruangan" class="status-ruangan-section">
         <div class="status-ruangan-header">
           <div class="status-ruangan-title-area">
@@ -3979,6 +4009,25 @@
         <span>Katalog & Kurikulum Mata Kuliah</span>
       </button>
 
+      <!-- Tombol Kalender Hari Libur & Tanggal Merah (Bebas Akses Tanpa Login Admin) -->
+      <button type="button" class="btn btn-secondary" id="btn-show-holidays-menu" onclick="window.openHolidayManagerView()"
+        style="padding: 14px; font-size: 1.02em; width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 1.5px solid rgba(239, 68, 68, 0.35); background: rgba(239, 68, 68, 0.06); color: var(--text); cursor: pointer;">
+        <div style="display: flex; align-items: center; gap: 10px; text-align: left;">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round" style="color: #ef4444; flex-shrink: 0;">
+            <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+            <line x1="16" y1="2" x2="16" y2="6"></line>
+            <line x1="8" y1="2" x2="8" y2="6"></line>
+            <line x1="3" y1="10" x2="21" y2="10"></line>
+          </svg>
+          <div>
+            <div style="font-weight: 700;">Kalender Libur &amp; Tanggal Merah</div>
+            <div style="font-size: 0.76em; color: var(--text-muted);">Atur libur wisuda / tanggal merah &amp; jeda notif WA</div>
+          </div>
+        </div>
+        <span class="badge-mini-sem" style="background: rgba(239, 68, 68, 0.14); color: #dc2626;">LIBUR</span>
+      </button>
+
       <!-- Kategori 1: Uji Coba Notifikasi & Suara -->
       <div
         style="text-align: left; font-size: 0.85em; font-weight: 600; color: var(--text-muted); margin-bottom: -5px; margin-top: 5px; text-transform: uppercase;">
@@ -5038,6 +5087,65 @@
       <!-- Tombol Kembali -->
       <div style="margin-top: 4px;">
         <button type="button" class="modal-btn" onclick="window.closeAdminControlCenterToMenu()"
+          style="background: var(--text-muted); padding: 10px; width: 100%; min-height: 44px; font-weight: 600;">
+          Kembali ke Menu Setting
+        </button>
+      </div>
+    </div>
+
+    <!-- ==================== TAMPILAN KALENDER HARI LIBUR & TANGGAL MERAH (NON-ADMIN) ==================== -->
+    <div id="wa-modal-holidays" class="modal-body" style="display: none; flex-direction: column; gap: 12px; text-align: left;">
+      <div style="padding: 10px 12px; border-radius: 10px; background: rgba(239, 68, 68, 0.08); border: 1px solid rgba(239, 68, 68, 0.25); font-size: 0.8rem; color: var(--text); line-height: 1.45;">
+        Pada tanggal yang terdaftar di bawah ini (Tanggal Merah maupun Libur Kegiatan Kampus seperti Wisuda), <b>notifikasi WhatsApp otomatis akan dihentikan</b> dan banner info libur akan tampil di dashboard web.
+      </div>
+
+      <!-- Form Tambah Hari Libur -->
+      <div style="border: 1.5px solid var(--border); border-radius: 10px; padding: 12px; background: var(--bg-card); display: flex; flex-direction: column; gap: 8px;">
+        <div style="font-weight: 700; font-size: 0.86rem; color: var(--text);">Tambah Hari Libur / Kegiatan Kampus</div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+          <div>
+            <label for="holiday-input-start" style="display: block; font-size: 0.74rem; font-weight: 600; color: var(--text-muted); margin-bottom: 3px;">Tanggal Mulai</label>
+            <input type="date" id="holiday-input-start" style="width: 100%; padding: 8px 10px; border-radius: 8px; border: 1.5px solid var(--border); background: var(--bg-elevated); color: var(--text); font-size: 0.82rem; box-sizing: border-box;">
+          </div>
+          <div>
+            <label for="holiday-input-end" style="display: block; font-size: 0.74rem; font-weight: 600; color: var(--text-muted); margin-bottom: 3px;">Sampai Tanggal (Opsional)</label>
+            <input type="date" id="holiday-input-end" style="width: 100%; padding: 8px 10px; border-radius: 8px; border: 1.5px solid var(--border); background: var(--bg-elevated); color: var(--text); font-size: 0.82rem; box-sizing: border-box;">
+          </div>
+        </div>
+        <input type="text" id="holiday-input-desc" placeholder="Keterangan (contoh: Wisuda UNAMA, Dies Natalis, Tanggal Merah)"
+          style="width: 100%; padding: 9px 10px; border-radius: 8px; border: 1.5px solid var(--border); background: var(--bg-elevated); color: var(--text); font-size: 0.84rem; box-sizing: border-box;">
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+          <select id="holiday-input-category" style="padding: 8px 10px; border-radius: 8px; border: 1.5px solid var(--border); background: var(--bg-elevated); color: var(--text); font-size: 0.82rem;">
+            <option value="KEGIATAN_KAMPUS">Libur Kegiatan Kampus (Wisuda, dll)</option>
+            <option value="TANGGAL_MERAH">Tanggal Merah Nasional</option>
+            <option value="CUTI_BERSAMA">Cuti Bersama / Libur Akademik</option>
+          </select>
+          <select id="holiday-input-campus" style="padding: 8px 10px; border-radius: 8px; border: 1.5px solid var(--border); background: var(--bg-elevated); color: var(--text); font-size: 0.82rem;">
+            <option value="Semua">Semua Kampus (Kobar &amp; Thehok)</option>
+            <option value="Kobar">Khusus Kampus Kobar</option>
+            <option value="Thehok">Khusus Kampus Thehok</option>
+          </select>
+        </div>
+        <button type="button" class="btn btn-primary" id="btn-submit-add-holiday" onclick="window.submitAddHolidayAction()"
+          style="padding: 9px 14px; font-size: 0.84rem; font-weight: 700; border-radius: 8px; cursor: pointer;">
+          Simpan Hari Libur
+        </button>
+      </div>
+
+      <!-- Daftar Hari Libur Terdaftar -->
+      <div style="display: flex; justify-content: space-between; align-items: center;">
+        <div id="holiday-list-count-label" style="font-weight: 700; font-size: 0.84rem; color: var(--text);">Daftar Hari Libur (0)</div>
+        <button type="button" onclick="window.fetchHolidaysData(true)"
+          style="padding: 4px 10px; font-size: 0.76rem; font-weight: 600; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-elevated); color: var(--text); cursor: pointer;">
+          Refresh
+        </button>
+      </div>
+      <div id="holiday-list-container" style="max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 2px;">
+        <div style="text-align: center; padding: 16px; font-size: 0.82rem; color: var(--text-muted);">Memuat daftar hari libur...</div>
+      </div>
+
+      <div style="margin-top: 4px;">
+        <button type="button" class="modal-btn" onclick="window.closeHolidayManagerToMenu()"
           style="background: var(--text-muted); padding: 10px; width: 100%; min-height: 44px; font-weight: 600;">
           Kembali ke Menu Setting
         </button>
