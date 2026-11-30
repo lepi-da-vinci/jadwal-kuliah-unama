@@ -1945,40 +1945,10 @@ def dispatch_schedule_change_alerts(conn, cursor, detected_events):
                     print(f"[Log Error] Gagal catat log perubahan jadwal: {db_err}")
                     continue
 
-                # Untuk HARI INI (d_obj == today), pengiriman operasional dilakukan terpadu melalui
-                # check_and_notify_info_mase() dalam format standar '*INFO MASE - OPERASIONAL KELAS*' / '*INFO MASE - JADWAL LAB*'
-                # agar tidak terjadi pesan dobel dengan format berbeda.
-                # Untuk BESOK (d_obj == tomorrow) pada jam operasional (>= 07:00 WIB), kirim langsung jika mendadak;
-                # sedangkan pada jam tenang (< 07:00 WIB) atau >H+1, biarkan PENDING untuk batch jam 07:00 WIB.
-                should_send_now = (
-                    status_kirim == 'PENDING'
-                    and clean_no_wa != '-'
-                    and not is_quiet_hours
-                    and d_obj == tomorrow
-                )
-                if should_send_now:
-                    try:
-                        from backend.wa_notifier import send_wa_message
-                    except Exception:
-                        try:
-                            from wa_notifier import send_wa_message
-                        except Exception:
-                            send_wa_message = None
-
-                    if send_wa_message:
-                        try:
-                            is_sent = send_wa_message(clean_no_wa, wa_text)
-                            new_status = 'SENT' if is_sent else 'FAILED'
-                            cursor.execute("""
-                                UPDATE log_notifikasi_perubahan
-                                SET status_kirim = %s
-                                WHERE fingerprint_event = %s
-                            """, (new_status, fingerprint))
-                            conn.commit()
-                            if is_sent:
-                                time.sleep(2)  # Delay 2 detik antar pesan WA
-                        except Exception as send_err:
-                            print(f"[WA Alert Send Error] {send_err}")
+                # Seluruh pengiriman notifikasi WA ke Aslab/Asmot HANYA dilakukan pada HARI H (hari ini)
+                # melalui check_and_notify_info_mase() (rekap wajib jam 07:00 WIB & perubahan realtime hari berjalan).
+                # Perubahan untuk tanggal mendatang (> hari ini) cukup tersimpan sebagai PENDING di database
+                # sampai harinya tiba, tidak perlu dikirimkan lebih awal ke Aslab maupun Asmot.
 
 def compare_and_finalize_sync(target_date=None, target_semester=None):
     conn = get_db()

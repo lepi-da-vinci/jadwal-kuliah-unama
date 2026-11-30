@@ -4695,135 +4695,43 @@ def check_and_notify_info_mase():
 
 def flush_pending_morning_alerts(force_now: bool = False):
     """
-    Mengirimkan notifikasi perubahan jadwal yang tertunda saat jam tenang malam/dini hari (00:00 - 06:59 WIB),
-    termasuk hasil scraper total jam 12 malam untuk perubahan hari ini maupun tanggal-tanggal ke depan.
-    Hanya mengirim mulai jam 07:00 pagi WIB (kecuali force_now=True oleh Admin) dan TIDAK mengirim notifikasi pindah ruangan.
+    Kebijakan notifikasi: Aslab dan Asmot HANYA menerima notifikasi untuk jadwal HARI INI
+    (rekap wajib jam 07:00 WIB + update realtime hari berjalan melalui check_and_notify_info_mase()).
+    Perubahan jadwal untuk tanggal masa depan (> hari ini) TIDAK dikirimkan lebih awal ke Aslab/Asmot,
+    melainkan disimpan tetap PENDING di log_notifikasi_perubahan sampai harinya tiba.
+    Saat hari H tiba (tanggal_kuliah <= hari ini, mulai jam 07:00 WIB), rekap operasional hari itu
+    ditangani oleh check_and_notify_info_mase(), lalu status antrean hari ini/lewat ditandai SENT.
     """
     now = get_wib_now()
     if now.hour < 7 and not force_now:
         return {"sent_recipients": 0, "total_items": 0}
 
     today_date = now.date()
-    tomorrow_date = today_date + timedelta(days=1)
     today_str = today_date.strftime("%Y-%m-%d")
-    sent_recipients = 0
-    total_items = 0
+    total_marked = 0
 
     try:
         conn = scraper.get_db()
         cursor = conn.cursor(dictionary=True)
 
-        # Jika hari ini libur seluruh kampus (Semua) dan bukan force_now, tahan dulu notifikasi pagi
+        # Jika hari ini libur seluruh kampus (Semua) dan bukan force_now, tahan antrean
         if not force_now:
             today_holidays = scraper.get_holidays_for_date(today_str, conn=conn, cursor=cursor)
             if scraper.is_campus_holiday(today_str, kampus=None, holidays_on_date=today_holidays):
                 return {"sent_recipients": 0, "total_items": 0}
 
-        # Untuk tanggal HARI INI (today_str), pengiriman sudah ditangani dalam format standar
-        # '*INFO MASE - OPERASIONAL KELAS*' / '*INFO MASE - JADWAL LAB*' oleh check_and_notify_info_mase().
-        # Maka flush_pending_morning_alerts memfokuskan pengiriman pada tanggal MENDATANG (> today_str) agar tidak dobel.
-        if not force_now:
-            try:
-                cursor.execute("""
-                    UPDATE log_notifikasi_perubahan
-                    SET status_kirim = 'SENT'
-                    WHERE status_kirim = 'PENDING'
-                      AND tanggal_kuliah = %s
-                """, (today_str,))
-                conn.commit()
-            except Exception:
-                pass
-
+        # Item untuk tanggal HARI INI (dan tanggal lewat) sudah/telah ditangani pada hari H
+        # oleh check_and_notify_info_mase() (*INFO MASE - OPERASIONAL KELAS* / *JADWAL LAB*).
+        # Item untuk tanggal MENDATANG (> today_str) sengaja dibiarkan tetap PENDING di DB
+        # sampai harinya tiba — tidak dikirimkan lebih awal ke Aslab maupun Asmot.
         cursor.execute("""
-            SELECT l.id_log, l.tanggal_kuliah, l.jam, l.id_ruangan, l.nama_mk, l.kelas, l.tipe_perubahan, l.no_wa_tujuan,
-                   r.nama_ruangan, r.kampus
-            FROM log_notifikasi_perubahan l
-            LEFT JOIN ruangan r ON l.id_ruangan = r.id_ruangan
-            WHERE l.status_kirim = 'PENDING'
-              AND l.tanggal_kuliah > %s
-              AND l.tipe_perubahan NOT IN ('PINDAH_MASUK', 'PINDAH_KELUAR')
-              AND l.no_wa_tujuan IS NOT NULL AND l.no_wa_tujuan != '' AND l.no_wa_tujuan != '-'
-            ORDER BY l.tanggal_kuliah ASC, l.jam ASC, l.id_log ASC
+            UPDATE log_notifikasi_perubahan
+            SET status_kirim = 'SENT'
+            WHERE status_kirim = 'PENDING'
+              AND tanggal_kuliah <= %s
         """, (today_str,))
-        rows = cursor.fetchall()
-        if not rows:
-            return {"sent_recipients": 0, "total_items": 0}
-
-        total_items = len(rows)
-        by_recipient = collections.defaultdict(list)
-        for row in rows:
-            by_recipient[row['no_wa_tujuan']].append(row)
-
-        tipe_label_map = {
-            'CC': 'BATAL (CC)',
-            'OL': 'ONLINE (OL)',
-            'TM': 'TATAP MUKA (TM)',
-            'TAMBAHAN': 'KELAS TAMBAHAN'
-        }
-
-        for no_wa, items in by_recipient.items():
-            grouped_by_date = collections.defaultdict(list)
-            log_ids = []
-            for it in items:
-                log_ids.append(it['id_log'])
-                tgl_val = it['tanggal_kuliah']
-                if isinstance(tgl_val, datetime.datetime):
-                    d_obj = tgl_val.date()
-                elif hasattr(tgl_val, 'strftime'):
-                    d_obj = tgl_val
-                else:
-                    d_obj = datetime.datetime.strptime(str(tgl_val)[:10], "%Y-%m-%d").date()
-
-                if d_obj == today_date:
-                    date_lbl = "Hari Ini"
-                elif d_obj == tomorrow_date:
-                    date_lbl = f"Besok ({format_tanggal_indo(d_obj)})"
-                else:
-                    date_lbl = format_tanggal_indo(d_obj)
-
-                jam_raw = it['jam']
-                if hasattr(jam_raw, 'total_seconds'):
-                    tot_sec = int(jam_raw.total_seconds())
-                    jam_str = f"{tot_sec // 3600:02d}:{(tot_sec % 3600) // 60:02d}"
-                else:
-                    jam_str = str(jam_raw)[:5]
-
-                r_name = it.get('nama_ruangan') or f"Ruang #{it['id_ruangan']}"
-                kampus_r = it.get('kampus') or ''
-                room_tag = f"{r_name} ({kampus_r})" if kampus_r and kampus_r.lower() not in r_name.lower() else r_name
-                status_lbl = tipe_label_map.get(it['tipe_perubahan'], it['tipe_perubahan'])
-                mk_txt = it.get('nama_mk') or 'Mata Kuliah'
-                kelas_txt = it.get('kelas') or '-'
-
-                line = f"- {room_tag} jam {jam_str} | {mk_txt} ({kelas_txt}) -> *{status_lbl}*"
-                if line not in grouped_by_date[date_lbl]:
-                    grouped_by_date[date_lbl].append(line)
-
-            sections = []
-            for d_lbl, d_lines in grouped_by_date.items():
-                sections.append(f"*{d_lbl}*\n" + "\n".join(d_lines))
-
-            body = "\n------------------------------\n".join(sections)
-            msg = (
-                f"*INFO PERUBAHAN JADWAL*\n"
-                f"_Update pagi (hasil sinkronisasi sistem)_\n\n"
-                f"{body}\n\n"
-                f"Mohon disesuaikan ya mas."
-            )
-
-            is_sent = send_wa_message(no_wa, msg)
-            new_st = 'SENT' if is_sent else 'FAILED'
-            if log_ids:
-                placeholders = ", ".join(["%s"] * len(log_ids))
-                cursor.execute(
-                    f"UPDATE log_notifikasi_perubahan SET status_kirim = %s WHERE id_log IN ({placeholders})",
-                    [new_st] + log_ids
-                )
-                conn.commit()
-            if is_sent:
-                sent_recipients += 1
-                log_chatbot("SUCCESS", f"Morning alert ({len(items)} perubahan) terkirim ke {no_wa}", "MORNING-ALERT")
-                time.sleep(1.5)
+        total_marked = cursor.rowcount or 0
+        conn.commit()
 
     except Exception as e:
         log_chatbot("ERROR", f"Error in flush_pending_morning_alerts: {e}", "MORNING-ALERT")
@@ -4834,7 +4742,7 @@ def flush_pending_morning_alerts(force_now: bool = False):
         if 'conn' in locals() and conn and conn.is_connected():
             try: conn.close()
             except: pass
-    return {"sent_recipients": sent_recipients, "total_items": total_items}
+    return {"sent_recipients": 0, "total_items": total_marked}
 
 def check_lab_schedules():
     now = get_wib_now()
