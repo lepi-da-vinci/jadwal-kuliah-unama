@@ -1,4 +1,4 @@
-const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, Browsers, fetchLatestBaileysVersion } = require('@whiskeysockets/baileys');
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, Browsers, fetchLatestBaileysVersion, fetchLatestWaWebVersion } = require('@whiskeysockets/baileys');
 const express = require('express');
 const cors = require('cors');
 const qrcode = require('qrcode-terminal');
@@ -117,20 +117,41 @@ async function connectToWhatsApp () {
         const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
         let version;
         let isLatest = false;
+        let verSource = 'live-wa-web';
         try {
-            const verInfo = await fetchLatestBaileysVersion();
-            version = verInfo.version;
-            isLatest = verInfo.isLatest;
-            cachedWaVersion = version;
+            if (typeof fetchLatestWaWebVersion === 'function') {
+                const verInfo = await fetchLatestWaWebVersion({});
+                if (verInfo && Array.isArray(verInfo.version) && verInfo.version.length === 3) {
+                    version = verInfo.version;
+                    isLatest = Boolean(verInfo.isLatest);
+                    cachedWaVersion = version;
+                }
+            }
+            if (!version) {
+                verSource = 'baileys-default';
+                const verInfo = await fetchLatestBaileysVersion();
+                version = verInfo.version;
+                isLatest = Boolean(verInfo.isLatest);
+                cachedWaVersion = version;
+            }
         } catch (verErr) {
-            if (cachedWaVersion) {
-                version = cachedWaVersion;
-                logChatbot('WARN', `Gagal cek versi WA terbaru (${verErr.message}), memakai versi cache v${version.join('.')}.`, 'GATEWAY');
-            } else {
-                throw verErr;
+            try {
+                verSource = 'baileys-fallback';
+                const verInfo = await fetchLatestBaileysVersion();
+                version = verInfo.version;
+                isLatest = Boolean(verInfo.isLatest);
+                cachedWaVersion = version;
+            } catch (fallbackErr) {
+                if (cachedWaVersion) {
+                    verSource = 'cache';
+                    version = cachedWaVersion;
+                    logChatbot('WARN', `Gagal cek versi WA terbaru (${verErr.message}), memakai versi cache v${version.join('.')}.`, 'GATEWAY');
+                } else {
+                    throw verErr;
+                }
             }
         }
-        console.log(`Using WA v${version.join('.')}, isLatest: ${isLatest}`);
+        console.log(`Using WA v${version.join('.')}, isLatest: ${isLatest}, source: ${verSource}`);
 
         const newSock = makeWASocket({
             version,

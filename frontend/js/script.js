@@ -23523,17 +23523,37 @@ window.loadAdminOverviewData = async function () {
     }
 
     if (waDetail) {
-      waDetail.textContent = wa.connected
-        ? `Mesin WhatsApp Bot aktif dan siap mengirim pesan. Antrean pengiriman saat ini: ${wa.queue_length || 0} pesan.`
-        : `WhatsApp Bot belum terhubung (Status: ${wa.state || 'disconnected'}). Silakan scan QR di bawah atau klik Reconnect WA.`;
+      if (wa.connected) {
+        waDetail.textContent = `Mesin WhatsApp Bot aktif dan siap mengirim pesan. Antrean pengiriman saat ini: ${wa.queue_length || 0} pesan.`;
+      } else if (wa.qr) {
+        waDetail.textContent = `QR Code siap! Buka WhatsApp di HP -> Perangkat Tertaut -> Tautkan Perangkat, lalu scan QR di bawah ini.`;
+      } else {
+        const errHint = wa.last_error ? ` Detail: ${wa.last_error}` : '';
+        waDetail.textContent = `WhatsApp Bot belum terhubung (Status: ${wa.state || 'disconnected'}). Silakan tunggu QR muncul atau klik Reset Sesi & Buat QR Baru.${errHint}`;
+      }
     }
 
     if (qrContainer && qrImg) {
       if (!wa.connected && wa.qr) {
         qrContainer.style.display = 'flex';
-        qrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(wa.qr)}`;
+        const nextQrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(wa.qr)}`;
+        if (qrImg.getAttribute('data-qr-raw') !== wa.qr) {
+          qrImg.setAttribute('data-qr-raw', wa.qr);
+          qrImg.src = nextQrUrl;
+        }
       } else {
         qrContainer.style.display = 'none';
+        qrImg.removeAttribute('data-qr-raw');
+      }
+    }
+
+    // Jika modal Admin sedang terbuka dan WA belum terhubung, otomatis polling status/QR setiap 3 detik
+    if (wa.connected) {
+      if (typeof window._stopAdminWaQrPolling === 'function') window._stopAdminWaQrPolling();
+    } else {
+      const admModal = document.getElementById('wa-modal-admin-control');
+      if (admModal && admModal.style.display !== 'none' && typeof window._startAdminWaQrPolling === 'function') {
+        window._startAdminWaQrPolling(false);
       }
     }
 
@@ -23634,6 +23654,35 @@ window.loadAdminOverviewData = async function () {
   }
 };
 
+window._adminWaQrPollTimer = null;
+window._adminWaQrPollTicks = 0;
+
+window._stopAdminWaQrPolling = function () {
+  if (window._adminWaQrPollTimer) {
+    clearInterval(window._adminWaQrPollTimer);
+    window._adminWaQrPollTimer = null;
+  }
+  window._adminWaQrPollTicks = 0;
+};
+
+window._startAdminWaQrPolling = function (resetTicks = true) {
+  if (resetTicks) window._adminWaQrPollTicks = 0;
+  if (window._adminWaQrPollTimer) return;
+  window._adminWaQrPollTimer = setInterval(() => {
+    const admModal = document.getElementById('wa-modal-admin-control');
+    if (!admModal || admModal.style.display === 'none') {
+      window._stopAdminWaQrPolling();
+      return;
+    }
+    window._adminWaQrPollTicks += 1;
+    if (window._adminWaQrPollTicks > 25) {
+      window._stopAdminWaQrPolling();
+      return;
+    }
+    window.loadAdminOverviewData();
+  }, 3000);
+};
+
 window.reconnectWaGatewayAction = async function (resetSession = false) {
   const msg = resetSession
     ? 'Reset sesi kredensial WhatsApp Bot dan buat QR Code baru?'
@@ -23648,7 +23697,8 @@ window.reconnectWaGatewayAction = async function (resetSession = false) {
     });
     const data = await res.json();
     alert(data.message || data.detail || 'Perintah reconnect dikirim.');
-    setTimeout(() => window.loadAdminOverviewData(), 1500);
+    window._startAdminWaQrPolling(true);
+    setTimeout(() => window.loadAdminOverviewData(), 1800);
   } catch (err) {
     alert('Gagal menghubungi server: ' + err.message);
   }
