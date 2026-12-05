@@ -4,6 +4,7 @@ HTML Template Builder
 Menggabungkan master template (frontend/templates/index.html) dengan 
 komponen-komponen modular (frontend/components/*.html) menjadi index.html siap pakai.
 """
+import hashlib
 import os
 import re
 
@@ -11,6 +12,14 @@ ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FRONTEND_DIR = os.path.join(ROOT_DIR, "frontend")
 TEMPLATE_PATH = os.path.join(FRONTEND_DIR, "templates", "index.html")
 OUTPUT_ROOT_PATH = os.path.join(ROOT_DIR, "index.html")
+
+
+def _file_hash(path: str, length: int = 10) -> str:
+    h = hashlib.md5()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()[:length]
 
 def build_html():
     if not os.path.exists(TEMPLATE_PATH):
@@ -38,6 +47,25 @@ def build_html():
         if not re.search(pattern, compiled_html):
             break
         compiled_html = re.sub(pattern, replace_include, compiled_html)
+
+    # Auto cache-busting berbasis hash isi file untuk JS & CSS utama
+    # agar browser & Cloudflare langsung mengambil versi terbaru setiap ada update
+    js_path = os.path.join(FRONTEND_DIR, "js", "script.js")
+    css_path = os.path.join(FRONTEND_DIR, "css", "style.css")
+    if os.path.exists(js_path):
+        js_hash = _file_hash(js_path)
+        compiled_html = re.sub(
+            r'frontend/js/script\.js(?:\?v=[^"\'\s>]+)?',
+            f'frontend/js/script.js?v={js_hash}',
+            compiled_html,
+        )
+    if os.path.exists(css_path):
+        css_hash = _file_hash(css_path)
+        compiled_html = re.sub(
+            r'frontend/css/style\.css(?:\?v=[^"\'\s>]+)?',
+            f'frontend/css/style.css?v={css_hash}',
+            compiled_html,
+        )
 
     # Simpan ke root index.html (satu-satunya file HTML output terkompilasi)
     with open(OUTPUT_ROOT_PATH, "w", encoding="utf-8") as f:
