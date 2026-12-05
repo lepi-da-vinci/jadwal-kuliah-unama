@@ -5761,6 +5761,7 @@ function evaluateRoomCardStatus(schedules, isToday, activeDate, currentDayStr, c
 
   let isOccupied = false;
   let hasFutureClass = false;
+  let hasPastClass = false;
   let activeClass = null;
   let nextClass = null;
 
@@ -5774,6 +5775,8 @@ function evaluateRoomCardStatus(schedules, isToday, activeDate, currentDayStr, c
       } else if (currentTime < s.start) {
         hasFutureClass = true;
         if (!nextClass) nextClass = s;
+      } else if (currentTime > s.end) {
+        hasPastClass = true;
       }
     }
   }
@@ -5949,13 +5952,21 @@ function evaluateRoomCardStatus(schedules, isToday, activeDate, currentDayStr, c
       jamText = activeClass.jam;
     }
   } else if (hasFutureClass && nextClass) {
-    // Jeda antar sesi atau masa persiapan sebelum sesi berikutnya hari ini.
-    // PENTING: Waktu jeda tetap berstatus 'Jeda', TIDAK BOLEH menjadi 'Selesai (Ditutup)'
-    // meskipun waktu Timer OFF jeda siang telah lewat!
-    state = 'waiting';
-    text = 'Jeda';
     const isNight = nextClass.start >= 17 * 60;
-    jamText = isNight ? `(Malam: ${nextClass.jam})` : `(Buka: ${nextClass.jam})`;
+    if (hasPastClass) {
+      // Sudah ada sesi sebelumnya hari ini yang selesai -> benar-benar sedang Jeda antar sesi.
+      // PENTING: Waktu jeda tetap berstatus 'Jeda', TIDAK BOLEH menjadi 'Selesai (Ditutup)'
+      // meskipun waktu Timer OFF jeda siang telah lewat!
+      state = 'waiting';
+      text = 'Jeda';
+      jamText = isNight ? `(Malam: ${nextClass.jam})` : `(Buka: ${nextClass.jam})`;
+    } else {
+      // Belum ada sesi yang mulai sama sekali hari ini (misal pagi sebelum sesi pertama 08:00,
+      // atau ruangan yang sesi pertamanya baru dimulai siang/malam) -> status Tutup (Terjadwal/biru), bukan Jeda.
+      state = 'scheduled';
+      text = 'Tutup';
+      jamText = isNight ? `(Malam: ${nextClass.jam})` : `(Mulai: ${nextClass.jam})`;
+    }
   } else {
     state = 'empty';
     text = 'Kosong';
