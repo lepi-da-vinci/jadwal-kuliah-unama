@@ -5953,16 +5953,20 @@ function evaluateRoomCardStatus(schedules, isToday, activeDate, currentDayStr, c
     }
   } else if (hasFutureClass && nextClass) {
     const isNight = nextClass.start >= 17 * 60;
-    if (hasPastClass) {
-      // Sudah ada sesi sebelumnya hari ini yang selesai -> benar-benar sedang Jeda antar sesi.
+    const isRoomAlreadyActive = isLabEntity
+      ? isLabStillOpenUnclosed
+      : (isAcActive || hasPendingTimerOff);
+    if (hasPastClass || isRoomAlreadyActive) {
+      // Sudah ada sesi fisik sebelumnya hari ini (jeda antar sesi), ATAU
+      // ruangan sudah aktif (Kelas: AC menyala / Timer ON sudah lewat / Timer OFF aktif; Lab: sudah dibuka Aslab) -> Jeda (Oranye).
       // PENTING: Waktu jeda tetap berstatus 'Jeda', TIDAK BOLEH menjadi 'Selesai (Ditutup)'
       // meskipun waktu Timer OFF jeda siang telah lewat!
       state = 'waiting';
       text = 'Jeda';
       jamText = isNight ? `(Malam: ${nextClass.jam})` : `(Buka: ${nextClass.jam})`;
     } else {
-      // Belum ada sesi yang mulai sama sekali hari ini (misal pagi sebelum sesi pertama 08:00,
-      // atau ruangan yang sesi pertamanya baru dimulai siang/malam) -> status Tutup (Terjadwal/biru), bukan Jeda.
+      // Belum ada sesi fisik yang dimulai hari ini & ruangan masih mati/tertutup
+      // (Lab belum dibuka, atau Kelas AC mati / Timer ON masih menunggu waktu hidup) -> Tutup (Biru).
       state = 'scheduled';
       text = 'Tutup';
       jamText = isNight ? `(Malam: ${nextClass.jam})` : `(Mulai: ${nextClass.jam})`;
