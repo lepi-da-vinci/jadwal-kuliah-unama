@@ -2932,15 +2932,23 @@ function getRoomAcTimer(roomName = '', campusName = '', activeDate = '') {
 
   const canon = (typeof canonicalRoomId === 'function') ? canonicalRoomId(roomName) : '';
   const exactKey = getRoomAcTimerKey(roomName, campusName);
+  const targetCampNorm = (campusName || '').toLowerCase().trim();
+  const matchesCampus = (t) => {
+    if (!targetCampNorm || !t || !t.kampus) return true;
+    return String(t.kampus).toLowerCase().trim() === targetCampNorm;
+  };
 
-  // 1. Cek langsung dengan canonical ID atau exact key
-  let timer = (canon && window._roomAcTimers[canon]) || (exactKey && window._roomAcTimers[exactKey]) || null;
+  // 1. Prioritaskan exact key (nama ruangan + kampus) agar ruangan bernomor sama di Kobar & Thehok tidak tertukar
+  let timer = (exactKey && window._roomAcTimers[exactKey]) || null;
+  if (!timer && canon && window._roomAcTimers[canon] && matchesCampus(window._roomAcTimers[canon])) {
+    timer = window._roomAcTimers[canon];
+  }
 
-  // 2. Fallback pencarian fleksibel di seluruh entri memori
+  // 2. Fallback pencarian fleksibel di seluruh entri memori (dengan cek kecocokan kampus)
   if (!timer) {
     for (const k of Object.keys(window._roomAcTimers)) {
       const t = window._roomAcTimers[k];
-      if (!t) continue;
+      if (!t || !matchesCampus(t)) continue;
       if (canon && (canonicalRoomId(k) === canon || canonicalRoomId(t.roomName) === canon)) {
         timer = t;
         break;
@@ -3052,8 +3060,9 @@ function syncRoomAcTimersFromBackend(data = [], targetDate = '') {
     const exactKey = getRoomAcTimerKey(stat.nama_ruangan, stat.kampus);
 
     if (stat.timer_aktif === 'none') {
-      if (canon) explicitlyNoneRooms.add(canon);
-      if (exactKey) explicitlyNoneRooms.add(exactKey);
+      // Hanya catat sebagai eksplisit 'none' jika ruangan belum memiliki baris timer aktif pada tanggal ini
+      if (exactKey && !newTimers[exactKey]) explicitlyNoneRooms.add(exactKey);
+      if (canon && !newTimers[canon]) explicitlyNoneRooms.add(canon);
     } else if (stat.timer_aktif && stat.nama_ruangan) {
       const timerObj = {
         roomName: stat.nama_ruangan,
@@ -3064,8 +3073,14 @@ function syncRoomAcTimersFromBackend(data = [], targetDate = '') {
         timer_aktif: stat.timer_aktif,
         diubah_oleh: stat.diubah_oleh || 'Asmot (Web)'
       };
-      if (canon) newTimers[canon] = timerObj;
-      if (exactKey) newTimers[exactKey] = timerObj;
+      if (exactKey) {
+        newTimers[exactKey] = timerObj;
+        explicitlyNoneRooms.delete(exactKey);
+      }
+      if (canon) {
+        newTimers[canon] = timerObj;
+        explicitlyNoneRooms.delete(canon);
+      }
     }
   });
 
@@ -3145,7 +3160,7 @@ function calculateRoomAcStatus(rawSchedules = [], isToday = false, activeDate = 
   }
 
   // Teks ringkas timer untuk subtitle kartu status ruang
-  const timerSubtitleText = timerSummary ? `Timer AC: ${timerSummary}` : 'Timer AC: Belum Disetel';
+  let timerSubtitleText = timerSummary ? `Timer AC: ${timerSummary}` : 'Timer AC: Belum Disetel';
 
   const now = new Date();
   const currentMinutes = now.getHours() * 60 + now.getMinutes();
@@ -3167,6 +3182,18 @@ function calculateRoomAcStatus(rawSchedules = [], isToday = false, activeDate = 
   const isBoth = (acTimer && acTimer.timer_aktif === 'both' && tOnM !== null && tOffM !== null);
   const isOnOnly = (acTimer && acTimer.timer_aktif === 'on' && tOnM !== null);
   const isOffOnly = (acTimer && acTimer.timer_aktif === 'off' && tOffM !== null);
+
+  // Jika seluruh siklus timer hari ini sudah lewat waktunya, tandai jelas agar konsisten dengan hilangnya badge di kartu
+  const isTimerFullyExpired = Boolean(
+    effectiveIsToday && acTimer && acTimer.timer_aktif && acTimer.timer_aktif !== 'none' && (
+      (isOffOnly && currentMinutes >= tOffM) ||
+      (isOnOnly && currentMinutes >= tOnM) ||
+      (isBoth && ((tOnM < tOffM && currentMinutes >= tOffM) || (tOffM < tOnM && currentMinutes >= tOnM)))
+    )
+  );
+  if (isTimerFullyExpired && timerSummary) {
+    timerSubtitleText = `Timer AC: ${timerSummary} (Sudah Lewat)`;
+  }
 
   // Apakah ada Timer ON mendatang hari ini (waktu saat ini belum mencapai jam timer_on)?
   // - on-only: currentMinutes < tOnM
@@ -4062,8 +4089,12 @@ window.openTimerAcModal = function (roomName, kampusStr, customDate = null) {
     // Membuka modal TIDAK BOLEH menghapus data timer aktif dari server/memori!
   }
 
-  let finalModalOn = (existingTimer && existingTimer.timer_on) ? existingTimer.timer_on : defaultOn;
-  let finalModalOff = (existingTimer && existingTimer.timer_off) ? existingTimer.timer_off : defaultOff;
+  // Jika timer tersimpan hari ini sudah lewat waktunya (misal OFF 04:30), jangan tampilkan jam usang di input;
+  // isi dengan default saran aktif agar saat toggle diaktifkan langsung memakai jam yang valid.
+  const isExistingOnUsable = Boolean(existingTimer && existingTimer.timer_on && (!effectiveIsToday || tOnM === null || tOnM > currentMinutes));
+  const isExistingOffUsable = Boolean(existingTimer && existingTimer.timer_off && (!effectiveIsToday || tOffM === null || tOffM > currentMinutes));
+  let finalModalOn = isExistingOnUsable ? existingTimer.timer_on : defaultOn;
+  let finalModalOff = isExistingOffUsable ? existingTimer.timer_off : defaultOff;
 
   if (savedRemoteType === '24h') {
     if (finalModalOn) finalModalOn = window.roundTimeToRemote10Min(finalModalOn, 'floor');
@@ -4384,8 +4415,8 @@ window.calculateAsmotSmartSuggestion = function () {
   if (!schedules || schedules.length === 0) {
     return {
       hasSuggestion: false,
-      title: 'Tidak Ada Jadwal Hari Ini',
-      desc: 'Ruangan tidak memiliki jadwal perkuliahan hari ini. AC tidak perlu disetel timer.',
+      title: 'Saran Timer',
+      desc: 'Tidak ada jadwal hari ini.',
       mode: 'none',
       on: null,
       off: null,
@@ -4436,8 +4467,8 @@ window.calculateAsmotSmartSuggestion = function () {
     const lastBlock = blocks[blocks.length - 1];
     return {
       hasSuggestion: false,
-      title: 'Perkuliahan Hari Ini Selesai',
-      desc: `Semua sesi perkuliahan hari ini telah selesai (terakhir pukul <b>${lastBlock.endTimeStr} WIB</b>). Matikan AC dan tidak perlu menyetel timer.`,
+      title: 'Saran Timer',
+      desc: `Sesi selesai (${lastBlock.endTimeStr} WIB).`,
       mode: 'none',
       on: null,
       off: null,
@@ -4507,59 +4538,52 @@ window.calculateAsmotSmartSuggestion = function () {
   const off12Str = offTime12h24 ? window.formatTimeTo12h(offTime12h24) : null;
   const on12Str = onTime12h24 ? window.formatTimeTo12h(onTime12h24) : null;
 
-  // 5. TEKS DESKRIPSI OTOMATIS SESUAI TAB FORMAT REMOTE AKTIF
-  let title = '';
-  let desc = '';
+  // 5. TEKS RINGKAS LANGSUNG KE INTI (JAM HIDUP & MATI SESUAI FORMAT REMOTE AKTIF)
+  const title = 'Saran Timer';
+  const pillOn = (val) => `<span class="suggestion-pill pill-on"><span class="pill-label">Hidup</span> ${val}</span>`;
+  const pillOff = (val) => `<span class="suggestion-pill pill-off"><span class="pill-label">Mati</span> ${val}</span>`;
+  let pills = [];
 
   if (mode === 'both') {
     if (isBreakAutoOn) {
-      // Saran cerdas jeda: Mati saat jeda & hidup otomatis sebelum sesi lanjutan
-      title = 'Saran Timer Asmot (Mati Jeda & Hidup Otomatis)';
+      // Jeda panjang: Mati dulu, lalu Hidup lagi untuk sesi berikutnya
       if (activeRemoteType === 'duration') {
-        if (isOffExceeds12h) {
-          desc = `AC dinyalakan sekarang. Waktu jeda (${offTime24} WIB) melebihi batas remote; tunggu pukul <b>${earliestSetTimeStr} WIB</b> untuk menyetel Timer OFF. Setel <b>Timer ON ${durationOn} Jam</b> (AC otomatis hidup pukul ${onTime24} WIB untuk persiapan sesi ${nextBlock.startTimeStr} WIB).`;
-        } else {
-          desc = `AC dinyalakan sekarang. Setel <b>Timer OFF ${durationOff} Jam</b> di remote (mati saat jeda pukul ${offTime24} WIB) dan <b>Timer ON ${durationOn} Jam</b> (otomatis hidup kembali pukul ${onTime24} WIB untuk sesi ${nextBlock.startTimeStr} WIB).`;
-        }
+        pills.push(pillOff(isOffExceeds12h ? `Tunggu ${earliestSetTimeStr}` : `${durationOff} Jam (${offTime24})`));
+        const safeDurOn = Math.min(12, durationOn);
+        pills.push(pillOn(`${safeDurOn} Jam (${onTime24})`));
       } else if (activeRemoteType === '12h') {
-        desc = `AC dinyalakan sekarang. Setel <b>Timer OFF pukul ${off12Str}</b> di remote (mati saat jeda) dan <b>Timer ON pukul ${on12Str}</b> (otomatis hidup kembali untuk sesi ${nextBlock.startTimeStr} WIB).`;
+        pills.push(pillOff(off12Str));
+        pills.push(pillOn(on12Str));
       } else {
-        desc = `AC dinyalakan sekarang. Setel <b>Timer OFF pukul ${offTime24} WIB</b> (mati saat jeda) dan <b>Timer ON pukul ${onTime24} WIB</b> (otomatis hidup kembali untuk sesi ${nextBlock.startTimeStr} WIB).`;
+        pills.push(pillOff(`${offTime24} WIB`));
+        pills.push(pillOn(`${onTime24} WIB`));
       }
     } else {
-      // Persiapan awal hari (belum mulai)
-      title = `Saran Timer Asmot (Mulai Sesi ${activeBlock.startTimeStr} WIB)`;
+      // Persiapan awal sebelum sesi pertama mulai: Hidup dulu, lalu Mati
       if (activeRemoteType === 'duration') {
-        if (isOffExceeds12h) {
-          desc = `Perkuliahan berikutnya mulai pukul <b>${activeBlock.startTimeStr} WIB</b>. Setel <b>Timer ON ${durationOn} Jam</b> di remote (AC hidup pukul ${onTime24} WIB). Waktu selesai (${offTime24} WIB) melebihi batas 12 Jam remote; tunggu sampai pukul <b>${earliestSetTimeStr} WIB</b> untuk menyetel Timer OFF 12 Jam di remote.`;
-        } else {
-          desc = `Perkuliahan berikutnya mulai pukul <b>${activeBlock.startTimeStr} WIB</b>. Setel <b>Timer ON ${durationOn} Jam</b> dan <b>Timer OFF ${durationOff} Jam</b> di remote.`;
-        }
+        const safeDurOn = Math.min(12, durationOn);
+        pills.push(pillOn(`${safeDurOn} Jam (${onTime24})`));
+        pills.push(pillOff(isOffExceeds12h ? `Tunggu ${earliestSetTimeStr}` : `${durationOff} Jam (${offTime24})`));
       } else if (activeRemoteType === '12h') {
-        desc = `Perkuliahan berikutnya mulai pukul <b>${activeBlock.startTimeStr} WIB</b>. Setel <b>Timer ON pukul ${on12Str}</b> (1 jam sebelum mulai) dan <b>Timer OFF pukul ${off12Str}</b> di remote.`;
+        pills.push(pillOn(on12Str));
+        pills.push(pillOff(off12Str));
       } else {
-        desc = `Perkuliahan berikutnya mulai pukul <b>${activeBlock.startTimeStr} WIB</b>. Setel <b>Timer ON pukul ${onTime24} WIB</b> dan <b>Timer OFF pukul ${offTime24} WIB</b> (selesai kelas).`;
+        pills.push(pillOn(`${onTime24} WIB`));
+        pills.push(pillOff(`${offTime24} WIB`));
       }
     }
   } else {
-    // Mode OFF saja (blok terakhir hari ini, tanpa jeda lanjutan)
-    const isOngoing = nowMin >= activeBlock.startM;
-    title = isOngoing
-      ? 'Saran Timer Asmot (Sesi Berlangsung)'
-      : `Saran Timer Asmot (Mendekati Sesi ${activeBlock.startTimeStr} WIB)`;
-
+    // Mode OFF saja (tanpa jeda panjang)
     if (activeRemoteType === 'duration') {
-      if (isOffExceeds12h) {
-        desc = `AC langsung dinyalakan sekarang. Waktu selesai perkuliahan (${offTime24} WIB) melebihi batas 12 Jam remote (${Math.round(diffOffMin/60 * 10)/10} Jam). Harap tunggu hingga pukul <b>${earliestSetTimeStr} WIB</b> untuk menyetel Timer OFF 12 Jam di remote.`;
-      } else {
-        desc = `AC langsung dinyalakan sekarang. Setel <b>Timer OFF ${durationOff} Jam</b> di remote (selesai perkuliahan pukul ${offTime24} WIB).`;
-      }
+      pills.push(pillOff(isOffExceeds12h ? `Tunggu ${earliestSetTimeStr} (12 Jam)` : `${durationOff} Jam (${offTime24})`));
     } else if (activeRemoteType === '12h') {
-      desc = `AC langsung dinyalakan sekarang. Setel <b>Timer OFF pukul ${off12Str}</b> di remote (selesai kelas pukul ${offTime24} WIB).`;
+      pills.push(pillOff(off12Str));
     } else {
-      desc = `AC langsung dinyalakan sekarang. Setel <b>Timer OFF pukul ${offTime24} WIB</b> (selesai perkuliahan).`;
+      pills.push(pillOff(`${offTime24} WIB`));
     }
   }
+
+  const desc = `<div class="suggestion-pills-row">${pills.join('')}</div>`;
 
   // Tentukan jam saran on/off default yang langsung cocok dengan remote aktif
   const chosenOn = (activeRemoteType === '12h') ? onTime12h24 : onTime24;
@@ -4600,13 +4624,13 @@ window.updateAsmotSmartSuggestion = function () {
 
   if (suggestion && suggestion.hasSuggestion) {
     card.style.display = 'flex';
-    if (titleEl) titleEl.textContent = suggestion.title;
+    if (titleEl) titleEl.textContent = suggestion.title || 'Saran Timer';
     if (descEl) descEl.innerHTML = suggestion.desc;
     if (btnApply) btnApply.style.display = 'inline-block';
   } else {
     card.style.display = 'flex';
-    if (titleEl) titleEl.textContent = suggestion?.title || 'Informasi Timer Asmot';
-    if (descEl) descEl.innerHTML = suggestion?.desc || 'Tidak ada rekomendasi khusus saat ini.';
+    if (titleEl) titleEl.textContent = suggestion?.title || 'Saran Timer';
+    if (descEl) descEl.innerHTML = suggestion?.desc || 'Tidak ada saran saat ini.';
     if (btnApply) btnApply.style.display = 'none';
   }
 };
@@ -4657,21 +4681,36 @@ window.applyAsmotSmartSuggestion = function () {
   if (targetOn) sync24hTo12h('on', targetOn);
   if (targetOff) sync24hTo12h('off', targetOff);
 
-  // Jika remote type duration aktif: sorot tombol durasi yang sesuai
-  if (suggestion.durationOn) {
-    const onContainer = document.getElementById('timer-on-duration-grid');
-    if (onContainer) {
-      onContainer.querySelectorAll('.btn-duration-hour').forEach(btn => {
-        btn.classList.toggle('active', parseInt(btn.getAttribute('data-hour'), 10) === suggestion.durationOn);
-      });
+  // Jika remote type duration aktif: panggil selectDurationHour agar jam, highlight tombol, dan box kalkulasi 100% sinkron
+  if (activeRemoteType === 'duration') {
+    if (suggestion.mode === 'both' || suggestion.mode === 'on') {
+      if (suggestion.durationOn) {
+        selectDurationHour('on', Math.min(12, suggestion.durationOn));
+      }
     }
-  }
-  if (suggestion.durationOff) {
-    const offContainer = document.getElementById('timer-off-duration-grid');
-    if (offContainer) {
-      offContainer.querySelectorAll('.btn-duration-hour').forEach(btn => {
-        btn.classList.toggle('active', parseInt(btn.getAttribute('data-hour'), 10) === suggestion.durationOff);
-      });
+    if (suggestion.mode === 'both' || suggestion.mode === 'off') {
+      if (suggestion.durationOff && !suggestion.isOffExceeds12h) {
+        selectDurationHour('off', Math.min(12, suggestion.durationOff));
+      } else if (suggestion.isOffExceeds12h && offToggle) {
+        offToggle.checked = false;
+      }
+    }
+  } else {
+    if (suggestion.durationOn) {
+      const onContainer = document.getElementById('timer-on-duration-grid');
+      if (onContainer) {
+        onContainer.querySelectorAll('.btn-duration-hour').forEach(btn => {
+          btn.classList.toggle('active', parseInt(btn.getAttribute('data-hour'), 10) === Math.min(12, suggestion.durationOn));
+        });
+      }
+    }
+    if (suggestion.durationOff) {
+      const offContainer = document.getElementById('timer-off-duration-grid');
+      if (offContainer) {
+        offContainer.querySelectorAll('.btn-duration-hour').forEach(btn => {
+          btn.classList.toggle('active', parseInt(btn.getAttribute('data-hour'), 10) === Math.min(12, suggestion.durationOff));
+        });
+      }
     }
   }
 
@@ -4921,6 +4960,27 @@ window.selectTimerDigitOption = function (which, part, value) {
       item.classList.toggle('active', itemVal === String(value) || itemVal === displayVal);
     });
     dropdown.classList.remove('open');
+  }
+
+  // Penyesuaian AM/PM cerdas saat memilih JAM di mode 12 Jam:
+  // Perkuliahan kampus berlangsung 07:00 - 22:00 WIB (tidak ada jam 01-06 subuh atau 00:00 tengah malam).
+  // Mencegah salah simpan 04:30 AM (04:30 WIB) padahal maksudnya 04:30 PM (16:30 WIB).
+  if (part === 'hour') {
+    const hNum = parseInt(value, 10);
+    const amBtn = document.getElementById(`btn-${which}-am`);
+    const pmBtn = document.getElementById(`btn-${which}-pm`);
+    if (amBtn && pmBtn && !isNaN(hNum)) {
+      if ((hNum >= 1 && hNum <= 6) || hNum === 12) {
+        amBtn.classList.remove('active');
+        pmBtn.classList.add('active');
+      } else if (hNum >= 7 && hNum <= 11) {
+        const nowH = new Date().getHours();
+        if (nowH >= 12 || (which === 'off' && hNum <= nowH)) {
+          amBtn.classList.remove('active');
+          pmBtn.classList.add('active');
+        }
+      }
+    }
   }
 
   // Panggil kalkulasi waktu 12 Jam
@@ -5341,10 +5401,13 @@ window.validateTimerInputs = function () {
   const roomSchedules = (ctx.schedules || []).filter(s => s.metode_pembelajaran !== 'CC' && s.metode_pembelajaran !== 'OL');
   const now = new Date();
   const nowMin = now.getHours() * 60 + now.getMinutes();
+  const currentDayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const isTodayModal = !ctx.activeDate || ctx.activeDate === currentDayStr;
+  const offCorrectionBtn = document.getElementById('btn-apply-off-correction');
 
   let hasFatalError = false;
 
-  // 1. VALIDASI TIMER ON: Disesuaikan dengan sesi target yang relevan (bukan selalu sesi pertama pagi)
+  // 1. VALIDASI TIMER ON: Cek jam sudah lewat & sesi target relevan
   if (onActive && onVal && onVal.includes(':')) {
     const onParts = onVal.split(':').map(Number);
     const onM = onParts[0] * 60 + onParts[1];
@@ -5354,8 +5417,6 @@ window.validateTimerInputs = function () {
     // Cari sesi target untuk Timer ON ini:
     let targetSession = null;
     if (offActive && offM !== null && offM < onM) {
-      // Siklus jeda (misal Jumat: OFF 11:00, ON 15:00):
-      // Sesi target untuk Timer ON adalah sesi yang dimulai setelah jam Timer OFF
       const afterOffSessions = roomSchedules.filter(s => s._startM >= offM);
       targetSession = afterOffSessions.length > 0 ? afterOffSessions[0] : null;
     } else {
@@ -5363,8 +5424,35 @@ window.validateTimerInputs = function () {
       targetSession = upcomingSessions.length > 0 ? upcomingSessions[0] : (roomSchedules[0] || null);
     }
 
-    // Hanya tampilkan peringatan JIKA Timer ON disetel MELEWATI jam mulai sesi target
-    if (targetSession && onM > targetSession._startM) {
+    if (isTodayModal && onM <= nowMin && !offActive) {
+      // Timer ON saja tapi jamnya sudah lewat hari ini
+      hasFatalError = true;
+      if (onCorrectionBox) {
+        onCorrectionBox.style.display = 'flex';
+        const titleEl = document.getElementById('timer-on-correction-title');
+        const descEl = document.getElementById('timer-on-correction-desc');
+        const btnApply = document.getElementById('btn-apply-on-correction');
+        if (titleEl) titleEl.textContent = 'Jam Timer Hidup Sudah Lewat';
+        const canShiftPm = (onM < 12 * 60 && onM + 720 > nowMin);
+        const pmTimeStr = canShiftPm ? formatMinToTime(onM + 720) : null;
+        if (descEl) {
+          descEl.innerHTML = canShiftPm
+            ? `Jam <b>${onVal} WIB</b> sudah lewat. Mungkin maksud Anda <b>${pmTimeStr} WIB (${formatTimeTo12h(pmTimeStr)})</b>?`
+            : `Jam <b>${onVal} WIB</b> sudah lewat dari waktu sekarang. Pilih jam mendatang agar timer berjalan.`;
+        }
+        if (btnApply) {
+          const fixTarget = pmTimeStr || (window._currentSmartSuggestion?.on) || formatMinToTime(Math.min(23 * 60 + 30, nowMin + 30));
+          btnApply.style.display = 'inline-block';
+          btnApply.textContent = pmTimeStr ? `Ubah ke ${pmTimeStr} WIB (PM)` : `Ubah ke ${fixTarget} WIB`;
+          btnApply.onclick = () => {
+            if (onInput) onInput.value = fixTarget;
+            if (typeof update24hMinuteChips === 'function') update24hMinuteChips('on', fixTarget);
+            sync24hTo12h('on', fixTarget);
+            validateTimerInputs();
+          };
+        }
+      }
+    } else if (targetSession && onM > targetSession._startM) {
       if (onCorrectionBox) {
         onCorrectionBox.style.display = 'flex';
         const titleEl = document.getElementById('timer-on-correction-title');
@@ -5377,9 +5465,13 @@ window.validateTimerInputs = function () {
         }
         if (btnApply) {
           const recM = Math.max(0, targetSession._startM - 20);
-          btnApply.textContent = `Gunakan Rekomendasi (${formatMinToTime(recM)})`;
+          const recStr = formatMinToTime(recM);
+          btnApply.style.display = 'inline-block';
+          btnApply.textContent = `Gunakan Rekomendasi (${recStr})`;
           btnApply.onclick = () => {
-            if (onInput) onInput.value = formatMinToTime(recM);
+            if (onInput) onInput.value = recStr;
+            if (typeof update24hMinuteChips === 'function') update24hMinuteChips('on', recStr);
+            sync24hTo12h('on', recStr);
             validateTimerInputs();
           };
         }
@@ -5391,31 +5483,65 @@ window.validateTimerInputs = function () {
     if (onCorrectionBox) onCorrectionBox.style.display = 'none';
   }
 
-  // 2. VALIDASI TIMER OFF & TIMER ON BERSAMAAN
-  if (onActive && offActive && onVal && offVal && onVal.includes(':') && offVal.includes(':')) {
+  // 2. VALIDASI TIMER OFF (ANTI SALAH AM/PM & JAM SUDAH LEWAT) & BENTROK ON/OFF
+  let offErrorShown = false;
+  if (offActive && offVal && offVal.includes(':')) {
+    const offParts = offVal.split(':').map(Number);
+    const offM = offParts[0] * 60 + offParts[1];
+
+    if (isTodayModal && offM <= nowMin) {
+      hasFatalError = true;
+      offErrorShown = true;
+      if (offCorrectionBox) {
+        offCorrectionBox.style.display = 'flex';
+        const titleEl = document.getElementById('timer-off-correction-title');
+        const descEl = document.getElementById('timer-off-correction-desc');
+        const canShiftPm = (offM < 12 * 60 && offM + 720 > nowMin);
+        const pmTimeStr = canShiftPm ? formatMinToTime(offM + 720) : null;
+        if (titleEl) titleEl.textContent = 'Jam Timer Mati Sudah Lewat';
+        if (descEl) {
+          descEl.innerHTML = canShiftPm
+            ? `Jam <b>${offVal} WIB</b> sudah lewat (AM). Mungkin maksud Anda <b>${pmTimeStr} WIB (${formatTimeTo12h(pmTimeStr)})</b>?`
+            : `Jam <b>${offVal} WIB</b> sudah lewat dari waktu sekarang. Pilih jam mendatang agar logo & timer aktif.`;
+        }
+        if (offCorrectionBtn) {
+          const fixOffTarget = pmTimeStr || (window._currentSmartSuggestion?.off) || ctx.lastEndTimeStr || '17:00';
+          offCorrectionBtn.style.display = 'inline-block';
+          offCorrectionBtn.textContent = pmTimeStr ? `Ubah ke ${pmTimeStr} WIB (PM)` : `Ubah ke ${fixOffTarget} WIB`;
+          offCorrectionBtn.onclick = () => {
+            if (offInput) offInput.value = fixOffTarget;
+            if (typeof update24hMinuteChips === 'function') update24hMinuteChips('off', fixOffTarget);
+            sync24hTo12h('off', fixOffTarget);
+            validateTimerInputs();
+          };
+        }
+      }
+    }
+  }
+
+  if (!offErrorShown && onActive && offActive && onVal && offVal && onVal.includes(':') && offVal.includes(':')) {
     const onParts = onVal.split(':').map(Number);
     const offParts = offVal.split(':').map(Number);
     const onM = onParts[0] * 60 + onParts[1];
     const offM = offParts[0] * 60 + offParts[1];
 
     if (onM === offM) {
-      // Tidak boleh sama persis jamnya
       hasFatalError = true;
+      offErrorShown = true;
       if (offCorrectionBox) {
         offCorrectionBox.style.display = 'flex';
         const titleEl = document.getElementById('timer-off-correction-title');
         const descEl = document.getElementById('timer-off-correction-desc');
         if (titleEl) titleEl.textContent = 'Waktu Timer Tidak Boleh Sama';
         if (descEl) descEl.textContent = `Timer Hidup dan Timer Mati tidak boleh disetel pada jam yang sama persis (${onVal} WIB).`;
+        if (offCorrectionBtn) offCorrectionBtn.style.display = 'none';
       }
-    } else {
-      // onM != offM adalah VALID:
-      // Baik onM < offM (hidup pagi, mati sore) maupun offM < onM (mati saat jeda, hidup lagi setelah jeda)
-      // keduanya adalah konfigurasi yang sah!
-      if (offCorrectionBox) offCorrectionBox.style.display = 'none';
     }
-  } else {
+  }
+
+  if (!offErrorShown) {
     if (offCorrectionBox) offCorrectionBox.style.display = 'none';
+    if (offCorrectionBtn) offCorrectionBtn.style.display = 'none';
   }
 
   // Update Live Preview Badge (Bebas Emotikon)
@@ -5455,15 +5581,6 @@ window.saveTimerAc = async function () {
   const ctx = window._activeTimerRoomContext;
   if (!ctx) return;
 
-  // Jika format remote 12 Jam sedang aktif, pastikan sinkronisasi dari input 12h ke input 24h
-  const activeRemoteType = window._activeRemoteType || '24h';
-  if (activeRemoteType === '12h') {
-    if (typeof on12hInputChange === 'function') {
-      on12hInputChange('on');
-      on12hInputChange('off');
-    }
-  }
-
   const onToggle = document.getElementById('timer-on-toggle');
   const offToggle = document.getElementById('timer-off-toggle');
   const onInput = document.getElementById('timer-on-time');
@@ -5471,6 +5588,14 @@ window.saveTimerAc = async function () {
 
   const onActive = onToggle ? onToggle.checked : false;
   const offActive = offToggle ? offToggle.checked : false;
+
+  // Jika format remote 12 Jam sedang aktif, sinkronkan hanya input yang aktif dari 12h ke 24h
+  const activeRemoteType = window._activeRemoteType || '24h';
+  if (activeRemoteType === '12h' && typeof on12hInputChange === 'function') {
+    if (onActive) on12hInputChange('on');
+    if (offActive) on12hInputChange('off');
+  }
+
   let onVal = (onActive && onInput) ? onInput.value : null;
   let offVal = (offActive && offInput) ? offInput.value : null;
 

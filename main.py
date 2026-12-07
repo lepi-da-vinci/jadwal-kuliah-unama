@@ -4717,20 +4717,47 @@ def update_status_lab(data: StatusLabUpdateInput):
             try:
                 conn_b = scraper.get_db()
                 cur_b = conn_b.cursor()
-                # 1. Update seluruh riwayat status operasional ruangan hari ini menjadi buka
+                # Ambil konfigurasi timer aktif ruangan hari ini (jika sudah disetel) agar tidak tertimpa 'none' saat insert sesi lain
                 cur_b.execute("""
-                    UPDATE status_operasional_lab
-                    SET status_lab = 'buka', diubah_oleh = %s, waktu_aksi = NOW()
-                    WHERE tanggal = %s AND id_ruangan = %s
-                """, (data.diubah_oleh or "Aslab (Web)", data.tanggal.strip(), id_ruangan))
-                # 2. Sinkronkan seluruh sesi jadwal aktif hari ini di ruangan ini agar tercatat eksplisit dibuka
+                    SELECT timer_on, timer_off, timer_aktif
+                    FROM status_operasional_lab
+                    WHERE tanggal = %s AND id_ruangan = %s AND timer_aktif IS NOT NULL AND timer_aktif != 'none'
+                    ORDER BY waktu_aksi DESC, id DESC
+                    LIMIT 1
+                """, (data.tanggal.strip(), id_ruangan))
+                existing_timer_row = cur_b.fetchone()
+                t_on_keep = existing_timer_row[0] if existing_timer_row else None
+                t_off_keep = existing_timer_row[1] if existing_timer_row else None
+                t_aktif_keep = existing_timer_row[2] if existing_timer_row else 'none'
+
+                # 1. Update seluruh riwayat status operasional ruangan hari ini menjadi buka (pertahankan timer jika ada)
+                if t_aktif_keep != 'none':
+                    cur_b.execute("""
+                        UPDATE status_operasional_lab
+                        SET status_lab = 'buka', timer_on = %s, timer_off = %s, timer_aktif = %s, diubah_oleh = %s, waktu_aksi = NOW()
+                        WHERE tanggal = %s AND id_ruangan = %s
+                    """, (t_on_keep, t_off_keep, t_aktif_keep, data.diubah_oleh or "Aslab (Web)", data.tanggal.strip(), id_ruangan))
+                else:
+                    cur_b.execute("""
+                        UPDATE status_operasional_lab
+                        SET status_lab = 'buka', diubah_oleh = %s, waktu_aksi = NOW()
+                        WHERE tanggal = %s AND id_ruangan = %s
+                    """, (data.diubah_oleh or "Aslab (Web)", data.tanggal.strip(), id_ruangan))
+
+                # 2. Sinkronkan seluruh sesi jadwal aktif hari ini di ruangan ini agar tercatat eksplisit dibuka tanpa menghilangkan timer aktif
                 cur_b.execute("""
-                    INSERT INTO status_operasional_lab (tanggal, id_ruangan, jam, nama_mk, kelas, status_lab, diubah_oleh, waktu_aksi)
-                    SELECT j.tanggal, j.id_ruangan, j.jam, j.nama_mk, j.kelas, 'buka', %s, NOW()
+                    INSERT INTO status_operasional_lab (tanggal, id_ruangan, jam, nama_mk, kelas, status_lab, timer_on, timer_off, timer_aktif, diubah_oleh, waktu_aksi)
+                    SELECT j.tanggal, j.id_ruangan, j.jam, j.nama_mk, j.kelas, 'buka', %s, %s, %s, %s, NOW()
                     FROM jadwal j
                     WHERE j.tanggal = %s AND j.id_ruangan = %s
-                    ON DUPLICATE KEY UPDATE status_lab = 'buka', diubah_oleh = VALUES(diubah_oleh), waktu_aksi = NOW()
-                """, (data.diubah_oleh or "Aslab (Web)", data.tanggal.strip(), id_ruangan))
+                    ON DUPLICATE KEY UPDATE
+                        status_lab = 'buka',
+                        timer_on = COALESCE(VALUES(timer_on), timer_on),
+                        timer_off = COALESCE(VALUES(timer_off), timer_off),
+                        timer_aktif = CASE WHEN VALUES(timer_aktif) != 'none' THEN VALUES(timer_aktif) ELSE timer_aktif END,
+                        diubah_oleh = VALUES(diubah_oleh),
+                        waktu_aksi = NOW()
+                """, (t_on_keep, t_off_keep, t_aktif_keep, data.diubah_oleh or "Aslab (Web)", data.tanggal.strip(), id_ruangan))
                 conn_b.commit()
                 cur_b.close()
                 conn_b.close()
