@@ -5170,6 +5170,19 @@ tr.table-row-conflict td:first-child {
   border-radius: var(--radius-full);
 }
 
+.gap-overlap-pill.is-extra-slot {
+  color: #059669;
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(16, 185, 129, 0.32);
+}
+
+[data-theme="dark"] .gap-overlap-pill.is-extra-slot,
+body.dark .gap-overlap-pill.is-extra-slot {
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.2);
+  border-color: rgba(52, 211, 153, 0.38);
+}
+
 .overlap-icon {
   background: rgba(239, 68, 68, 0.15) !important;
   color: #ef4444 !important;

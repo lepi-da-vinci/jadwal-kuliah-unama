@@ -2018,15 +2018,31 @@ function isCancelled(item) {
   return met === 'CC' || st.includes('batal') || st.includes('cancel');
 }
 
+function isExtraClassOccupyingEmptySlot(item, roomDaySchedules) {
+  if (!item || !Array.isArray(roomDaySchedules) || roomDaySchedules.length < 2) return false;
+  if (isOnlineOrCancelled(item)) return false;
+
+  const startA = (typeof item._startM === 'number' && item._startM > 0) ? item._startM : parseTimeToMinutes(item.jam);
+  if (startA === null) return false;
+  const endA = (typeof item._endM === 'number' && item._endM > startA) ? item._endM : (startA + getClassDuration(item));
+
+  return roomDaySchedules.some(other => {
+    if (!other || other === item) return false;
+    if (!isOnlineOrCancelled(other)) return false;
+    const startB = (typeof other._startM === 'number' && other._startM > 0) ? other._startM : parseTimeToMinutes(other.jam);
+    if (startB === null) return false;
+    const endB = (typeof other._endM === 'number' && other._endM > startB) ? other._endM : (startB + getClassDuration(other));
+    return (startA < endB) && (startB < endA);
+  });
+}
+
 function detectScheduleConflicts(scheduleList) {
   const roomConflicts = new Map();
   const lecturerConflicts = new Map();
   const extraAddedClasses = [];
   const extraAddedClassKeys = new Set();
 
-  const validItems = (scheduleList || []).filter(item =>
-    item && item.jam && !isCancelled(item)
-  );
+  const validItems = (scheduleList || []).filter(item => item && item.jam);
 
   for (let i = 0; i < validItems.length; i++) {
     const a = validItems[i];
@@ -2036,11 +2052,16 @@ function detectScheduleConflicts(scheduleList) {
     const endA = startA + durA;
     const keyA = getScheduleUniqueKey(a, i);
 
-    const isOnlineA = (a.metode_pembelajaran || '').toUpperCase() === 'OL';
+    const isCancelledA = isCancelled(a);
+    const isNonPhysicalA = isOnlineOrCancelled(a);
     const kelasA = (a.kelas || '').trim().toLowerCase();
+    const tanggalA = String(a.tanggal || '').substring(0, 10);
 
     for (let j = i + 1; j < validItems.length; j++) {
       const b = validItems[j];
+      const tanggalB = String(b.tanggal || '').substring(0, 10);
+      if (tanggalA && tanggalB && tanggalA !== tanggalB) continue;
+
       const startB = parseTimeToMinutes(b.jam);
       if (startB === null) continue;
       const durB = getClassDuration(b);
@@ -2051,25 +2072,39 @@ function detectScheduleConflicts(scheduleList) {
       const overlaps = (startA < endB) && (startB < endA);
       if (!overlaps) continue;
 
-      const isOnlineB = (b.metode_pembelajaran || '').toUpperCase() === 'OL';
+      const isCancelledB = isCancelled(b);
+      const isNonPhysicalB = isOnlineOrCancelled(b);
       const kelasB = (b.kelas || '').trim().toLowerCase();
 
-      // ATURAN 1: Jadwal yang jam dan kelasnya sama (sebelumnya OL -> TM adalah Kelas Tambahan, BUKAN bentrok)
+      const cleanRoomA = formatRoomName(a.nama_ruangan || '', false).replace(/\s*\(.*?\)/gi, '').trim().toLowerCase();
+      const cleanRoomB = formatRoomName(b.nama_ruangan || '', false).replace(/\s*\(.*?\)/gi, '').trim().toLowerCase();
+      const campA = formatCampusName(a.kampus || getRoomCampus(a.nama_ruangan)).toLowerCase();
+      const campB = formatCampusName(b.kampus || getRoomCampus(b.nama_ruangan)).toLowerCase();
+      const isSamePhysicalRoom = cleanRoomA && cleanRoomB && cleanRoomA === cleanRoomB && (campA === campB || !campA || !campB) && cleanRoomA !== '-' && cleanRoomA !== 'online';
+
+      // ATURAN 1: Kelas TM yang menimpa slot kosong (OL atau CC) pada ruangan yang sama (atau kelas sama)
+      // adalah KELAS TAMBAHAN, BUKAN bentrok ruangan!
       const isSameClass = kelasA && kelasB && kelasA === kelasB;
-      if (isSameClass) {
-        if (isOnlineA && !isOnlineB) {
+      if ((isSameClass || isSamePhysicalRoom) && (isNonPhysicalA !== isNonPhysicalB)) {
+        if (isNonPhysicalA && !isNonPhysicalB) {
           if (!extraAddedClassKeys.has(keyB)) {
             extraAddedClassKeys.add(keyB);
             extraAddedClasses.push(b);
           }
-          continue;
-        } else if (!isOnlineA && isOnlineB) {
+        } else if (!isNonPhysicalA && isNonPhysicalB) {
           if (!extraAddedClassKeys.has(keyA)) {
             extraAddedClassKeys.add(keyA);
             extraAddedClasses.push(a);
           }
-          continue;
-        } else if (!isOnlineA && !isOnlineB) {
+        }
+        continue;
+      }
+
+      // Abaikan bentrok untuk kelas batal (CC)
+      if (isCancelledA || isCancelledB) continue;
+
+      if (isSameClass) {
+        if (!isNonPhysicalA && !isNonPhysicalB) {
           const stA = (a.status_jadwal || '').toLowerCase();
           const stB = (b.status_jadwal || '').toLowerCase();
           if (stA.includes('tambahan') || stA.includes('pengganti')) {
@@ -2084,21 +2119,13 @@ function detectScheduleConflicts(scheduleList) {
               extraAddedClasses.push(b);
             }
           }
-          continue;
-        } else {
-          continue;
         }
+        continue;
       }
 
       // ATURAN 2: Bentrok Ruangan Fisik (Room Conflict)
       // HANYA bentrok jika KEDUA jadwal Tatap Muka (bukan OL, bukan Cancel) dan kelas berbeda
-      const cleanRoomA = formatRoomName(a.nama_ruangan || '', false).replace(/\s*\(.*?\)/gi, '').trim().toLowerCase();
-      const cleanRoomB = formatRoomName(b.nama_ruangan || '', false).replace(/\s*\(.*?\)/gi, '').trim().toLowerCase();
-      const campA = formatCampusName(a.kampus || getRoomCampus(a.nama_ruangan)).toLowerCase();
-      const campB = formatCampusName(b.kampus || getRoomCampus(b.nama_ruangan)).toLowerCase();
-      const isSamePhysicalRoom = cleanRoomA && cleanRoomB && cleanRoomA === cleanRoomB && (campA === campB || !campA || !campB) && cleanRoomA !== '-' && cleanRoomA !== 'online';
-
-      if (!isOnlineA && !isOnlineB && isSamePhysicalRoom) {
+      if (!isNonPhysicalA && !isNonPhysicalB && isSamePhysicalRoom) {
         if (!roomConflicts.has(keyA)) roomConflicts.set(keyA, { item: a, list: [] });
         if (!roomConflicts.has(keyB)) roomConflicts.set(keyB, { item: b, list: [] });
         roomConflicts.get(keyA).list.push(b);
@@ -2155,6 +2182,9 @@ function renderTable(data) {
         Array.from(window._currentScheduleConflicts.lecturerConflicts.keys()).some(k => k.includes(`${item.jam || ''}_${item.nama_mk || ''}_${item.nama_ruangan || ''}`)));
     const isExtraAdded = window._currentExtraAddedClasses &&
       window._currentExtraAddedClasses.some(x => (x.id && item.id && x.id === item.id) || (x.jam === item.jam && x.kelas === item.kelas && x.nama_mk === item.nama_mk));
+    if (isExtraAdded && (!displayStatus || ['onschedule', 'terjadwal', '-'].includes(displayStatus.toLowerCase()))) {
+      displayStatus = 'Tambahan';
+    }
 
     const row = document.createElement('tr');
     if (hasRoomConflict || hasDosenConflict) {
@@ -2239,6 +2269,9 @@ function renderMobileScheduleCards(data) {
     const isNight = typeof isNightClass === 'function' && isNightClass(item);
     const isExtraAdded = window._currentExtraAddedClasses &&
       window._currentExtraAddedClasses.some(x => (x.id && item.id && x.id === item.id) || (x.jam === item.jam && x.kelas === item.kelas && x.nama_mk === item.nama_mk));
+    if (isExtraAdded && (!displayStatus || ['onschedule', 'terjadwal', '-'].includes(displayStatus.toLowerCase()))) {
+      displayStatus = 'Tambahan';
+    }
 
     return `
       <div class="mobile-card ${hasConflict ? 'conflict' : ''}">
@@ -2258,7 +2291,7 @@ function renderMobileScheduleCards(data) {
         <div class="mobile-card-body">
           <h4 class="mobile-mk-title">${escapeHtml(item.nama_mk || '-')}</h4>
           ${item.kelas ? `<div class="mobile-kelas-badge">Kelas: ${escapeHtml(item.kelas)}</div>` : ''}
-          ${isExtraAdded ? `<div style="display:inline-flex; align-items:center; gap:4px; font-size:0.72rem; padding:2px 8px; border-radius:4px; background:rgba(16,185,129,0.15); color:#10b981; border:1px solid rgba(16,185,129,0.3); margin-top:4px;"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg> Kelas Tambahan (Perubahan OL)</div>` : ''}
+          ${isExtraAdded ? `<div style="display:inline-flex; align-items:center; gap:4px; font-size:0.72rem; padding:2px 8px; border-radius:4px; background:rgba(16,185,129,0.15); color:#10b981; border:1px solid rgba(16,185,129,0.3); margin-top:4px;"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg> Kelas Tambahan</div>` : ''}
 
           <div class="mobile-card-meta">
             <div class="mobile-meta-item">
@@ -11995,6 +12028,14 @@ window.showRoomDetail = function (roomName, kampusStr, customDate = null) {
       s._durationMins = sDur;
     });
 
+    // Jika dua sesi mulai di jam sama, tampilkan jadwal asli (OL/CC) terlebih dahulu diikuti Kelas Tambahan (TM)
+    schedules.sort((a, b) => {
+      if ((a._startM || 0) !== (b._startM || 0)) return (a._startM || 0) - (b._startM || 0);
+      const aNonPhys = isOnlineOrCancelled(a) ? 0 : 1;
+      const bNonPhys = isOnlineOrCancelled(b) ? 0 : 1;
+      return aNonPhys - bNonPhys;
+    });
+
     listContainer.innerHTML = schedules.map((s, idx) => {
       // 1. Waktu & Durasi
       const startTimeStr = s._startTimeStr || '08:00';
@@ -12064,18 +12105,36 @@ window.showRoomDetail = function (roomName, kampusStr, customDate = null) {
             </div>
           `;
         } else {
-          gapBoxHtml = `
-            <div class="room-schedule-gap-box is-overlap">
-              <div class="no-gap-content">
-                <span class="no-gap-line"></span>
-                <span class="gap-overlap-pill">
-                  <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
-                  <span>Jadwal Bersinggungan • Selisih ${Math.abs(gapMins)} Menit</span>
-                </span>
-                <span class="no-gap-line"></span>
+          const prevNonPhys = isOnlineOrCancelled(prevS);
+          const currNonPhys = isOnlineOrCancelled(s);
+          if (prevNonPhys !== currNonPhys) {
+            const emptyTag = (prevNonPhys ? prevS.metode_pembelajaran : s.metode_pembelajaran) === 'CC' ? 'Batal/CC' : 'Online/OL';
+            gapBoxHtml = `
+              <div class="room-schedule-gap-box is-overlap">
+                <div class="no-gap-content">
+                  <span class="no-gap-line"></span>
+                  <span class="gap-overlap-pill is-extra-slot">
+                    <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"></path></svg>
+                    <span>Slot Kosong (${emptyTag}) • Diisi Kelas Tambahan</span>
+                  </span>
+                  <span class="no-gap-line"></span>
+                </div>
               </div>
-            </div>
-          `;
+            `;
+          } else {
+            gapBoxHtml = `
+              <div class="room-schedule-gap-box is-overlap">
+                <div class="no-gap-content">
+                  <span class="no-gap-line"></span>
+                  <span class="gap-overlap-pill">
+                    <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+                    <span>Jadwal Bersinggungan • Selisih ${Math.abs(gapMins)} Menit</span>
+                  </span>
+                  <span class="no-gap-line"></span>
+                </div>
+              </div>
+            `;
+          }
         }
       } else if (idx === 0 && startM > 480 && (startM - 480) >= 15) {
         // Jeda pagi sebelum sesi 1 (jika sesi 1 baru mulai setelah jam 08:00)
@@ -12129,16 +12188,19 @@ window.showRoomDetail = function (roomName, kampusStr, customDate = null) {
       // 3. Tipe Jadwal (Terjadwal vs Kelas Tambahan vs Perubahan Jadwal)
       const stRaw = (s.status_jadwal || '').trim();
       const stLow = stRaw.toLowerCase();
+      const isOccupyingEmptySlot = isExtraClassOccupyingEmptySlot(s, schedules);
 
       let jenisKelasLabel = 'Terjadwal';
       let jenisKelasClass = 'is-terjadwal';
       let jenisKelasTitle = 'Jadwal perkuliahan reguler terjadwal semester ini';
       let jenisKelasIcon = `<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.5" style="vertical-align: -1px; flex-shrink: 0;"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>`;
 
-      if (stLow.includes('tambahan') || stLow.includes('pengganti')) {
+      if (stLow.includes('tambahan') || stLow.includes('pengganti') || isOccupyingEmptySlot) {
         jenisKelasLabel = 'Kelas Tambahan';
         jenisKelasClass = 'is-tambahan';
-        jenisKelasTitle = 'Sesi perkuliahan tambahan atau kelas pengganti';
+        jenisKelasTitle = isOccupyingEmptySlot
+          ? 'Kelas tambahan tatap muka yang mengisi slot ruangan kosong (jadwal reguler Online/Batal)'
+          : 'Sesi perkuliahan tambahan atau kelas pengganti';
         jenisKelasIcon = `<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.5" style="vertical-align: -1px; flex-shrink: 0;"><path d="M12 5v14M5 12h14"></path></svg>`;
       } else if (stLow.includes('perubahan') || stLow.includes('pindah')) {
         jenisKelasLabel = 'Perubahan Jadwal';

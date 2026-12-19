@@ -662,6 +662,13 @@ def init_db_schema():
             )
         # ─────────────────────────────────────────────────────────────
 
+        # Selaraskan otomatis kelas TM eksisting yang mengisi slot kosong (OL/CC) menjadi 'Tambahan'
+        try:
+            mark_override_extra_classes(cursor, "jadwal")
+            mark_override_extra_classes(cursor, "jadwal_permanent")
+        except Exception:
+            pass
+
         conn.commit()
         cursor.close()
         conn.close()
@@ -1279,6 +1286,121 @@ def parse_time_to_minutes(time_str: str):
         return int(parts[0]) * 60 + int(parts[1])
     except Exception:
         return None
+
+def _parse_time_to_minutes(jam_val):
+    if jam_val is None:
+        return None
+    if hasattr(jam_val, 'total_seconds'):
+        return int(jam_val.total_seconds()) // 60
+    if hasattr(jam_val, 'hour') and hasattr(jam_val, 'minute'):
+        return jam_val.hour * 60 + jam_val.minute
+    s = str(jam_val).strip()
+    if ':' in s:
+        try:
+            parts = s.split(':')
+            return int(parts[0]) * 60 + int(parts[1])
+        except Exception:
+            return None
+    return None
+
+
+def mark_override_extra_classes(cursor, table_name="jadwal_temp", target_date=None, target_semester=None):
+    """
+    Mendeteksi kelas Tatap Muka (TM) yang mengisi slot ruangan kosong karena jadwal reguler
+    pada tanggal, ruangan, dan rentang jam yang sama berstatus Online (OL) atau Batal (CC).
+    Otomatis menandai status_jadwal kelas TM tersebut menjadi 'Tambahan' agar konsisten
+    di dashboard web maupun notifikasi WhatsApp.
+    """
+    if table_name not in ("jadwal_temp", "jadwal", "jadwal_permanent"):
+        return 0
+    pk_col = "id_temp" if table_name == "jadwal_temp" else ("id_jadwal" if table_name == "jadwal" else "id")
+    conditions = ["id_ruangan IS NOT NULL", "jam IS NOT NULL"]
+    params = []
+    if target_date:
+        conditions.append("tanggal = %s")
+        params.append(target_date)
+    if target_semester:
+        conditions.append("semester = %s")
+        params.append(target_semester)
+
+    where_sql = " AND ".join(conditions)
+    try:
+        cursor.execute(f"""
+            SELECT {pk_col}, tanggal, id_ruangan, jam, nama_mk, kelas, status_jadwal, metode_pembelajaran
+            FROM {table_name}
+            WHERE {where_sql}
+        """, tuple(params))
+        rows = cursor.fetchall()
+    except Exception:
+        return 0
+
+    grouped = collections.defaultdict(list)
+    for r in rows:
+        if isinstance(r, dict):
+            row_id = r.get(pk_col)
+            tgl = str(r.get('tanggal') or '')[:10]
+            id_r = r.get('id_ruangan')
+            jam_v = r.get('jam')
+            mk = r.get('nama_mk') or ''
+            kls = r.get('kelas') or ''
+            st = (r.get('status_jadwal') or '').strip()
+            met = (r.get('metode_pembelajaran') or '').strip().upper()
+        else:
+            row_id, tgl_v, id_r, jam_v, mk, kls, st_v, met_v = r
+            tgl = str(tgl_v or '')[:10]
+            mk = mk or ''
+            kls = kls or ''
+            st = (st_v or '').strip()
+            met = (met_v or '').strip().upper()
+
+        start_m = _parse_time_to_minutes(jam_v)
+        if start_m is None or not id_r:
+            continue
+        dur = get_class_duration(mk, kls)
+        end_m = start_m + dur
+        st_low = st.lower()
+        is_non_phys = (
+            met in ('OL', 'CC')
+            or 'online' in st_low
+            or 'daring' in st_low
+            or 'cancel' in st_low
+            or 'batal' in st_low
+        )
+        grouped[(tgl, id_r)].append({
+            'id': row_id,
+            'start': start_m,
+            'end': end_m,
+            'st_low': st_low,
+            'is_non_phys': is_non_phys,
+        })
+
+    ids_to_mark = []
+    for _, items in grouped.items():
+        if len(items) < 2:
+            continue
+        non_phys_list = [x for x in items if x['is_non_phys']]
+        if not non_phys_list:
+            continue
+        for item in items:
+            if item['is_non_phys']:
+                continue
+            if any(k in item['st_low'] for k in ('tambahan', 'pengganti', 'perubahan', 'pindah', 'cancel', 'batal')):
+                continue
+            has_overlap_with_empty = any(
+                (item['start'] < np_it['end']) and (np_it['start'] < item['end'])
+                for np_it in non_phys_list
+            )
+            if has_overlap_with_empty:
+                ids_to_mark.append(item['id'])
+
+    if ids_to_mark:
+        placeholders = ", ".join(["%s"] * len(ids_to_mark))
+        cursor.execute(
+            f"UPDATE {table_name} SET status_jadwal = 'Tambahan' WHERE {pk_col} IN ({placeholders})",
+            tuple(ids_to_mark)
+        )
+    return len(ids_to_mark)
+
 
 def calculate_and_save_gaps(conn, cursor, target_date, target_semester=None):
     sem_final = target_semester or get_active_semester(conn, cursor)
@@ -2204,6 +2326,19 @@ def compare_and_finalize_sync(target_date=None, target_semester=None):
             # PASS 3: Deteksi Kelas Tambahan Murni
             if is_baseline_valid and len(still_unmatched_new) <= 20:
                 for new_it in still_unmatched_new:
+                    # Tandai di jadwal_temp sebagai 'Tambahan' jika merupakan kelas Tatap Muka baru
+                    if (new_it.get('metode') or '').upper() not in ('OL', 'CC'):
+                        try:
+                            cursor.execute("""
+                                UPDATE jadwal_temp
+                                SET status_jadwal = 'Tambahan'
+                                WHERE tanggal = %s AND semester = %s AND id_ruangan = %s AND jam = %s
+                                  AND UPPER(TRIM(COALESCE(kelas, ''))) = %s
+                                  AND COALESCE(metode_pembelajaran, 'TM') NOT IN ('OL', 'CC')
+                            """, (t_date, sem_final, new_it['id_ruangan'], new_it['jam'], (new_it.get('kelas') or '').strip().upper()))
+                        except Exception:
+                            pass
+
                     ruang_lengkap = format_room_clean(f"{new_it['nama_ruangan']} ({new_it['lokasi']})" if new_it['lokasi'] else new_it['nama_ruangan'])
                     pesan = f"Kelas TAMBAHAN: {new_it['nama_mk']} ({new_it['kelas']}) di {ruang_lengkap} pada {new_it['jam_str']}. Dosen: {new_it['dosen'] or '-'}."
                     cursor.execute("""
@@ -2263,6 +2398,12 @@ def compare_and_finalize_sync(target_date=None, target_semester=None):
                 cursor.execute("DELETE FROM jadwal WHERE tanggal = %s AND semester = %s AND (is_locked = 0 OR is_locked IS NULL)", (t_date, sem_final))
             except Exception:
                 cursor.execute("DELETE FROM jadwal WHERE tanggal = %s AND semester = %s", (t_date, sem_final))
+
+            # Klasifikasikan otomatis kelas TM yang menimpa slot ruangan kosong (OL/CC) sebagai 'Tambahan'
+            try:
+                mark_override_extra_classes(cursor, "jadwal_temp", t_date, sem_final)
+            except Exception:
+                pass
 
             cursor.execute("""
                 INSERT INTO jadwal (tanggal, hari, jam, id_dosen, kode_mk, nama_mk, kelas, id_ruangan, status_jadwal, metode_pembelajaran, semester)
