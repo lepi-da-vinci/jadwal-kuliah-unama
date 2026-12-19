@@ -7462,6 +7462,8 @@ body.dark-theme #btn-show-absensi-aslab .aslab-btn-badge {
   #wa-modal-semester,
   #wa-modal-absensi,
   #wa-modal-absensi-config,
+  #wa-modal-admin-center,
+  #wa-modal-holidays,
   .db-clear-modal-box {
     flex: 1 1 auto !important;
     min-height: 0 !important;
@@ -15016,4 +15018,663 @@ body.dark .timer-digit-dropdown {
   font-weight: 900 !important;
   font-size: 0.95em !important;
   margin-left: 6px !important;
+}
+
+/* ==============================================================
+   KALENDER HARI LIBUR & TANGGAL MERAH (INTERAKTIF & RESPONSIF)
+   ============================================================== */
+.holiday-manager-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  text-align: left;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow-x: hidden !important;
+  padding-right: 4px;
+}
+
+.holiday-manager-body *,
+.holiday-manager-body *::before,
+.holiday-manager-body *::after {
+  box-sizing: border-box;
+}
+
+.holiday-info-note {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(239, 68, 68, 0.08);
+  border: 1px solid rgba(239, 68, 68, 0.24);
+  font-size: 0.79rem;
+  color: var(--text);
+  line-height: 1.45;
+  width: 100%;
+}
+
+.holiday-calendar-card,
+.holiday-day-detail-card,
+.holiday-form-card,
+.holiday-list-section {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+  background: var(--bg-card);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.holiday-cal-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.holiday-cal-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.holiday-cal-month-title {
+  font-weight: 800;
+  font-size: 0.94rem;
+  color: var(--text-dark, var(--text));
+  letter-spacing: -0.01em;
+}
+
+.holiday-cal-nav-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1.5px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+
+.holiday-cal-nav-btn:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: rgba(99, 102, 241, 0.08);
+}
+
+.holiday-cal-today-btn {
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1.5px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.holiday-cal-today-btn:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.holiday-cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  text-align: center;
+  font-size: 0.71rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.holiday-cal-weekdays .is-sunday {
+  color: #dc2626;
+}
+
+.holiday-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  width: 100%;
+}
+
+.holiday-cal-cell {
+  position: relative;
+  min-width: 0;
+  min-height: 42px;
+  padding: 4px 2px;
+  border-radius: 10px;
+  border: 1.5px solid transparent;
+  background: var(--bg-elevated);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+  user-select: none;
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.holiday-cal-cell:hover {
+  border-color: rgba(99, 102, 241, 0.45);
+  transform: translateY(-1px);
+}
+
+.holiday-cal-cell.is-empty {
+  background: transparent;
+  border-color: transparent;
+  cursor: default;
+  pointer-events: none;
+}
+
+.holiday-cal-cell.is-sunday-day .cal-day-num {
+  color: #dc2626;
+}
+
+.holiday-cal-cell.is-today {
+  border-color: rgba(99, 102, 241, 0.7);
+  box-shadow: inset 0 0 0 1px rgba(99, 102, 241, 0.25);
+}
+
+.holiday-cal-cell.has-merah {
+  background: rgba(239, 68, 68, 0.11);
+  border-color: rgba(239, 68, 68, 0.32);
+}
+
+.holiday-cal-cell.has-merah .cal-day-num {
+  color: #dc2626;
+  font-weight: 800;
+}
+
+.holiday-cal-cell.has-kampus {
+  background: rgba(139, 92, 246, 0.12);
+  border-color: rgba(139, 92, 246, 0.34);
+}
+
+.holiday-cal-cell.has-kampus .cal-day-num {
+  color: #7c3aed;
+  font-weight: 800;
+}
+
+.holiday-cal-cell.has-cuti {
+  background: rgba(245, 158, 11, 0.13);
+  border-color: rgba(245, 158, 11, 0.36);
+}
+
+.holiday-cal-cell.has-cuti .cal-day-num {
+  color: #b45309;
+  font-weight: 800;
+}
+
+.holiday-cal-cell.is-focused {
+  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.35);
+}
+
+.holiday-cal-cell.is-selected {
+  background: var(--primary, #6366f1) !important;
+  border-color: var(--primary, #6366f1) !important;
+  color: #ffffff !important;
+  box-shadow: 0 3px 10px rgba(99, 102, 241, 0.35);
+}
+
+.holiday-cal-cell.is-selected .cal-day-num {
+  color: #ffffff !important;
+  font-weight: 800;
+}
+
+.cal-day-num {
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.cal-day-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 6px;
+}
+
+.h-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.h-dot.dot-merah { background: #ef4444; }
+.h-dot.dot-kampus { background: #8b5cf6; }
+.h-dot.dot-cuti { background: #f59e0b; }
+.h-dot.dot-selected {
+  background: var(--primary, #6366f1);
+  border-radius: 2px;
+  width: 8px;
+  height: 8px;
+}
+
+.holiday-cal-cell.is-selected .h-dot {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.85);
+}
+
+.holiday-cal-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.holiday-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* Panel Detail Tanggal Terklik */
+.holiday-day-detail-card {
+  background: var(--bg-elevated);
+  padding: 10px 12px;
+  gap: 8px;
+}
+
+.holiday-detail-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.holiday-detail-date-title {
+  font-weight: 800;
+  font-size: 0.84rem;
+  color: var(--text-dark, var(--text));
+}
+
+.holiday-detail-status-pill {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.holiday-detail-status-pill.is-holiday {
+  background: rgba(239, 68, 68, 0.14);
+  color: #dc2626;
+}
+
+.holiday-detail-status-pill.is-active-day {
+  background: rgba(16, 185, 129, 0.14);
+  color: #059669;
+}
+
+.holiday-detail-empty {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  line-height: 1.45;
+  text-align: center;
+  padding: 4px 2px;
+}
+
+.holiday-detail-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+}
+
+.holiday-detail-item-info {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.holiday-detail-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.holiday-badge {
+  font-size: 0.69rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+
+.holiday-badge.cat-merah { background: rgba(239, 68, 68, 0.14); color: #dc2626; }
+.holiday-badge.cat-kampus { background: rgba(139, 92, 246, 0.14); color: #7c3aed; }
+.holiday-badge.cat-cuti { background: rgba(245, 158, 11, 0.16); color: #b45309; }
+.holiday-badge.cat-campus {
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+}
+.holiday-badge.cat-today { background: #ef4444; color: #ffffff; }
+
+.holiday-detail-desc {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text-dark, var(--text));
+  word-break: break-word;
+}
+
+.holiday-detail-meta {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.holiday-del-btn {
+  padding: 5px 9px;
+  font-size: 0.73rem;
+  font-weight: 700;
+  border-radius: 7px;
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  background: rgba(239, 68, 68, 0.08);
+  color: #ef4444;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.holiday-del-btn:hover {
+  background: rgba(239, 68, 68, 0.16);
+}
+
+/* Form Multi-Tanggal */
+.holiday-form-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.holiday-form-title {
+  font-weight: 700;
+  font-size: 0.85rem;
+  color: var(--text-dark, var(--text));
+}
+
+.holiday-clear-sel-btn {
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  background: rgba(239, 68, 68, 0.08);
+  color: #ef4444;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.holiday-selected-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px dashed var(--border);
+  background: var(--bg-elevated);
+  min-height: 36px;
+}
+
+.holiday-selected-hint {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.holiday-date-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(99, 102, 241, 0.14);
+  border: 1px solid rgba(99, 102, 241, 0.32);
+  color: var(--primary, #6366f1);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.holiday-date-chip button {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-weight: 800;
+  font-size: 0.85rem;
+  line-height: 1;
+  padding: 0 1px;
+  cursor: pointer;
+}
+
+.holiday-text-input {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1.5px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-size: 0.84rem;
+  outline: none;
+}
+
+.holiday-text-input:focus {
+  border-color: var(--primary);
+}
+
+.holiday-form-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
+.holiday-field-col {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.holiday-field-label {
+  display: block;
+  font-size: 0.73rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.holiday-select-trigger {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+  padding: 9px 11px !important;
+  font-size: 0.81rem !important;
+}
+
+.holiday-select-trigger .custom-select-label {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.holiday-submit-btn {
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: none;
+  background: var(--primary, #6366f1);
+  color: #ffffff;
+  font-size: 0.86rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: opacity 0.15s ease, transform 0.12s ease;
+}
+
+.holiday-submit-btn:hover {
+  opacity: 0.94;
+}
+
+.holiday-submit-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Daftar Hari Libur Bertab */
+.holiday-list-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.holiday-list-title {
+  font-weight: 700;
+  font-size: 0.84rem;
+  color: var(--text-dark, var(--text));
+}
+
+.holiday-refresh-btn {
+  padding: 4px 10px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.holiday-filter-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  background: var(--bg-elevated);
+  padding: 4px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+}
+
+.holiday-filter-tab {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 6px 8px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.holiday-filter-tab.active {
+  background: var(--bg-card);
+  color: var(--primary, #6366f1);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+}
+
+.holiday-list-container {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 100%;
+}
+
+.holiday-list-item-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+.holiday-list-item-card:hover {
+  border-color: rgba(99, 102, 241, 0.45);
+}
+
+.holiday-list-item-card.is-today-item {
+  border-color: rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.06);
+}
+
+.holiday-list-item-card.is-past-item {
+  opacity: 0.62;
+}
+
+[data-theme="dark"] .holiday-cal-cell.has-merah .cal-day-num,
+body.dark .holiday-cal-cell.has-merah .cal-day-num,
+[data-theme="dark"] .holiday-cal-cell.is-sunday-day .cal-day-num,
+body.dark .holiday-cal-cell.is-sunday-day .cal-day-num,
+[data-theme="dark"] .holiday-badge.cat-merah,
+body.dark .holiday-badge.cat-merah {
+  color: #f87171;
+}
+
+[data-theme="dark"] .holiday-cal-cell.has-kampus .cal-day-num,
+body.dark .holiday-cal-cell.has-kampus .cal-day-num,
+[data-theme="dark"] .holiday-badge.cat-kampus,
+body.dark .holiday-badge.cat-kampus {
+  color: #c4b5fd;
+}
+
+[data-theme="dark"] .holiday-cal-cell.has-cuti .cal-day-num,
+body.dark .holiday-cal-cell.has-cuti .cal-day-num,
+[data-theme="dark"] .holiday-badge.cat-cuti,
+body.dark .holiday-badge.cat-cuti {
+  color: #fbbf24;
+}
+
+@media (max-width: 540px) {
+  .holiday-form-grid-2 {
+    grid-template-columns: 1fr;
+  }
+  .holiday-cal-cell {
+    min-height: 38px;
+    border-radius: 8px;
+  }
+  .cal-day-num {
+    font-size: 0.78rem;
+  }
+  .holiday-calendar-card,
+  .holiday-day-detail-card,
+  .holiday-form-card,
+  .holiday-list-section {
+    padding: 10px;
+  }
 }

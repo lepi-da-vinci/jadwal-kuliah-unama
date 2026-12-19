@@ -756,14 +756,45 @@ def list_all_holidays():
         conn.close()
 
 
-def add_holiday_entries(tanggal_mulai: str, keterangan: str, kategori: str = "KEGIATAN_KAMPUS", kampus: str = "Semua", tanggal_akhir: str = None, created_by: str = "Tim Operasional"):
-    """Menambahkan 1 hari libur atau rentang hari libur (tanggal_mulai s/d tanggal_akhir)."""
-    d_start = datetime.strptime(tanggal_mulai.strip()[:10], "%Y-%m-%d").date()
-    d_end = datetime.strptime(tanggal_akhir.strip()[:10], "%Y-%m-%d").date() if (tanggal_akhir and tanggal_akhir.strip()) else d_start
-    if d_end < d_start:
-        d_start, d_end = d_end, d_start
-    if (d_end - d_start).days > 60:
-        raise ValueError("Rentang tanggal libur maksimal 60 hari sekaligus.")
+def add_holiday_entries(
+    tanggal_mulai: str = None,
+    keterangan: str = "",
+    kategori: str = "KEGIATAN_KAMPUS",
+    kampus: str = "Semua",
+    tanggal_akhir: str = None,
+    created_by: str = "Tim Operasional",
+    tanggal_list: list = None,
+):
+    """Menambahkan 1 hari libur, daftar multi-tanggal acak (tanggal_list), atau rentang (tanggal_mulai s/d tanggal_akhir)."""
+    target_dates = []
+    if tanggal_list and isinstance(tanggal_list, (list, tuple)) and len(tanggal_list) > 0:
+        seen = set()
+        for raw_t in tanggal_list:
+            if not raw_t or not str(raw_t).strip():
+                continue
+            d_obj = datetime.strptime(str(raw_t).strip()[:10], "%Y-%m-%d").date()
+            d_str = d_obj.strftime("%Y-%m-%d")
+            if d_str not in seen:
+                seen.add(d_str)
+                target_dates.append(d_str)
+        target_dates.sort()
+        if not target_dates:
+            raise ValueError("Pilih minimal satu tanggal yang valid.")
+        if len(target_dates) > 60:
+            raise ValueError("Maksimal 60 tanggal libur sekaligus.")
+    else:
+        if not tanggal_mulai or not str(tanggal_mulai).strip():
+            raise ValueError("Tanggal libur wajib diisi.")
+        d_start = datetime.strptime(tanggal_mulai.strip()[:10], "%Y-%m-%d").date()
+        d_end = datetime.strptime(tanggal_akhir.strip()[:10], "%Y-%m-%d").date() if (tanggal_akhir and tanggal_akhir.strip()) else d_start
+        if d_end < d_start:
+            d_start, d_end = d_end, d_start
+        if (d_end - d_start).days > 60:
+            raise ValueError("Rentang tanggal libur maksimal 60 hari sekaligus.")
+        curr = d_start
+        while curr <= d_end:
+            target_dates.append(curr.strftime("%Y-%m-%d"))
+            curr += timedelta(days=1)
 
     kat = (kategori or "KEGIATAN_KAMPUS").strip().upper()
     if kat not in ("TANGGAL_MERAH", "KEGIATAN_KAMPUS", "CUTI_BERSAMA"):
@@ -784,9 +815,7 @@ def add_holiday_entries(tanggal_mulai: str, keterangan: str, kategori: str = "KE
     cursor = conn.cursor()
     saved_dates = []
     try:
-        curr = d_start
-        while curr <= d_end:
-            tgl_s = curr.strftime("%Y-%m-%d")
+        for tgl_s in target_dates:
             cursor.execute(
                 """
                 INSERT INTO hari_libur (tanggal, keterangan, kategori, kampus, created_by)
@@ -796,7 +825,6 @@ def add_holiday_entries(tanggal_mulai: str, keterangan: str, kategori: str = "KE
                 (tgl_s, ket, kat, kmp, (created_by or "Tim Operasional")[:60])
             )
             saved_dates.append(tgl_s)
-            curr += timedelta(days=1)
         conn.commit()
         return saved_dates
     finally:

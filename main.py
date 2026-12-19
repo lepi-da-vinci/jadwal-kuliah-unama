@@ -4980,12 +4980,13 @@ def delete_absensi(id_absensi: int, admin: str = Depends(verify_admin_token)):
 # ==================== KALENDER HARI LIBUR & TANGGAL MERAH (NON-ADMIN) ====================
 
 class HolidayCreateRequest(BaseModel):
-    tanggal: str
-    tanggal_akhir: str | None = None
+    tanggal: Optional[str] = None
+    tanggal_akhir: Optional[str] = None
+    tanggal_list: Optional[List[str]] = None
     keterangan: str
     kategori: str = "KEGIATAN_KAMPUS"
     kampus: str = "Semua"
-    created_by: str | None = "Tim Operasional"
+    created_by: Optional[str] = "Tim Operasional"
 
 @app.get("/api/holidays")
 def get_holidays_endpoint():
@@ -5020,7 +5021,8 @@ def add_holiday_endpoint(req: HolidayCreateRequest):
             kategori=req.kategori,
             kampus=req.kampus,
             tanggal_akhir=req.tanggal_akhir,
-            created_by=req.created_by or "Tim Operasional"
+            created_by=req.created_by or "Tim Operasional",
+            tanggal_list=req.tanggal_list
         )
         return {
             "status": "success",

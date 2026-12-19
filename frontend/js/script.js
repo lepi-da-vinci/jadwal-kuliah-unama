@@ -24105,6 +24105,42 @@ window.updateAdminAccountAction = async function () {
 // ══════════════════════════════════════════════════════════════════
 window.globalHolidaysList = [];
 window.globalHolidaysMap = {};
+window._holidayCalYear = null;
+window._holidayCalMonth = null; // 0..11
+window._holidaySelectedDates = new Set();
+window._holidayFocusedDate = null;
+window._holidayListFilter = 'month'; // 'month' | 'upcoming' | 'all'
+
+const HOLIDAY_MONTH_NAMES = [
+  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+];
+const HOLIDAY_SHORT_MONTHS = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+  'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'
+];
+
+function _getTodayIsoLocal() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+function _formatShortDateChip(isoStr) {
+  if (!isoStr || !isoStr.includes('-')) return isoStr || '';
+  const parts = isoStr.split('-').map(Number);
+  if (parts.length !== 3 || isNaN(parts[0]) || isNaN(parts[1]) || isNaN(parts[2])) return isoStr;
+  return `${parts[2]} ${HOLIDAY_SHORT_MONTHS[parts[1] - 1] || parts[1]} ${parts[0]}`;
+}
+
+function _holidayCategoryMeta(kat) {
+  if (kat === 'TANGGAL_MERAH') {
+    return { label: 'Tanggal Merah', badgeCls: 'cat-merah', cellCls: 'has-merah', dotCls: 'dot-merah' };
+  }
+  if (kat === 'CUTI_BERSAMA') {
+    return { label: 'Cuti Bersama', badgeCls: 'cat-cuti', cellCls: 'has-cuti', dotCls: 'dot-cuti' };
+  }
+  return { label: 'Kegiatan Kampus', badgeCls: 'cat-kampus', cellCls: 'has-kampus', dotCls: 'dot-kampus' };
+}
 
 window.fetchHolidaysData = async function (renderListToo = false) {
   try {
@@ -24116,7 +24152,7 @@ window.fetchHolidaysData = async function (renderListToo = false) {
       window.globalHolidaysMap = json.holidays_map || {};
       window.updateHolidayBanner();
       if (renderListToo || document.getElementById('wa-modal-holidays')?.style.display === 'flex') {
-        window.renderHolidayManagerList();
+        window.renderHolidayCalendarUI();
       }
     }
   } catch (err) {
@@ -24130,8 +24166,7 @@ window.updateHolidayBanner = function () {
 
   const filterTgl = document.getElementById('filter-tanggal');
   const filterKampus = document.getElementById('filter-kampus');
-  const now = new Date();
-  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const todayStr = _getTodayIsoLocal();
   const activeDate = (filterTgl && filterTgl.value) ? filterTgl.value.trim() : todayStr;
   const activeCampus = (filterKampus && filterKampus.value) ? filterKampus.value.trim().toLowerCase() : 'semua';
 
@@ -24183,7 +24218,10 @@ window.openHolidayManagerView = function () {
   });
 
   const holidayView = document.getElementById('wa-modal-holidays');
-  if (holidayView) holidayView.style.display = 'flex';
+  if (holidayView) {
+    holidayView.style.display = 'flex';
+    holidayView.scrollTop = 0;
+  }
 
   const modalTitle = document.getElementById('wa-modal-title');
   if (modalTitle) modalTitle.innerText = 'Kalender Libur & Tanggal Merah';
@@ -24191,13 +24229,18 @@ window.openHolidayManagerView = function () {
   const adminToggle = document.getElementById('admin-mode-toggle');
   if (adminToggle) adminToggle.style.display = 'none';
 
-  const startInput = document.getElementById('holiday-input-start');
-  const activeTgl = document.getElementById('filter-tanggal')?.value || '';
-  if (startInput && !startInput.value) {
+  const activeTgl = document.getElementById('filter-tanggal')?.value?.trim() || _getTodayIsoLocal();
+  const parts = activeTgl.split('-').map(Number);
+  if (parts.length === 3 && !isNaN(parts[0]) && !isNaN(parts[1])) {
+    window._holidayCalYear = parts[0];
+    window._holidayCalMonth = parts[1] - 1;
+  } else {
     const now = new Date();
-    startInput.value = activeTgl || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    window._holidayCalYear = now.getFullYear();
+    window._holidayCalMonth = now.getMonth();
   }
-
+  window._holidayFocusedDate = activeTgl;
+  window.renderHolidayCalendarUI();
   window.fetchHolidaysData(true);
 };
 
@@ -24224,48 +24267,297 @@ window.closeHolidayManagerToMenu = function () {
   if (adminToggle) adminToggle.style.display = 'block';
 };
 
+window.changeHolidayCalendarMonth = function (delta) {
+  const now = new Date();
+  let y = (window._holidayCalYear !== null) ? window._holidayCalYear : now.getFullYear();
+  let m = (window._holidayCalMonth !== null) ? window._holidayCalMonth : now.getMonth();
+  const d = new Date(y, m + delta, 1);
+  window._holidayCalYear = d.getFullYear();
+  window._holidayCalMonth = d.getMonth();
+  window.renderHolidayCalendarUI();
+};
+
+window.jumpHolidayCalendarToToday = function () {
+  const now = new Date();
+  window._holidayCalYear = now.getFullYear();
+  window._holidayCalMonth = now.getMonth();
+  window._holidayFocusedDate = _getTodayIsoLocal();
+  window.renderHolidayCalendarUI();
+};
+
+window.jumpHolidayCalendarToDate = function (dateStr) {
+  if (!dateStr || !dateStr.includes('-')) return;
+  const parts = dateStr.split('-').map(Number);
+  if (parts.length === 3 && !isNaN(parts[0]) && !isNaN(parts[1])) {
+    window._holidayCalYear = parts[0];
+    window._holidayCalMonth = parts[1] - 1;
+    window._holidayFocusedDate = dateStr;
+    window.renderHolidayCalendarUI();
+    const detailEl = document.getElementById('holiday-day-detail-box');
+    if (detailEl && typeof detailEl.scrollIntoView === 'function') {
+      detailEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }
+};
+
+window.onHolidayCalendarDayClick = function (dateStr) {
+  if (!dateStr) return;
+  window._holidayFocusedDate = dateStr;
+  if (window._holidaySelectedDates.has(dateStr)) {
+    window._holidaySelectedDates.delete(dateStr);
+  } else {
+    window._holidaySelectedDates.add(dateStr);
+  }
+  window.renderHolidayCalendarUI();
+};
+
+window.removeSelectedHolidayDate = function (dateStr) {
+  window._holidaySelectedDates.delete(dateStr);
+  window.renderHolidayCalendarUI();
+};
+
+window.clearSelectedHolidayDates = function () {
+  window._holidaySelectedDates.clear();
+  window.renderHolidayCalendarUI();
+};
+
+window.setHolidayListFilter = function (mode) {
+  window._holidayListFilter = mode || 'month';
+  ['month', 'upcoming', 'all'].forEach(m => {
+    const tab = document.getElementById(`holiday-tab-${m}`);
+    if (tab) tab.classList.toggle('active', m === window._holidayListFilter);
+  });
+  window.renderHolidayManagerList();
+};
+
+window.renderHolidayCalendarUI = function () {
+  window.renderHolidayCalendar();
+  window.renderHolidayDayDetail();
+  window.renderHolidaySelectedChips();
+  window.renderHolidayManagerList();
+};
+
+window.renderHolidayCalendar = function () {
+  const grid = document.getElementById('holiday-cal-grid');
+  const titleEl = document.getElementById('holiday-cal-month-title');
+  if (!grid) return;
+
+  const now = new Date();
+  const y = (window._holidayCalYear !== null) ? window._holidayCalYear : now.getFullYear();
+  const m = (window._holidayCalMonth !== null) ? window._holidayCalMonth : now.getMonth();
+  const todayStr = _getTodayIsoLocal();
+
+  if (titleEl) {
+    titleEl.textContent = `${HOLIDAY_MONTH_NAMES[m]} ${y}`;
+  }
+
+  const firstWeekday = new Date(y, m, 1).getDay(); // 0=Min .. 6=Sab
+  const daysInMonth = new Date(y, m + 1, 0).getDate();
+  const map = window.globalHolidaysMap || {};
+
+  let html = '';
+  for (let i = 0; i < firstWeekday; i++) {
+    html += `<div class="holiday-cal-cell is-empty" aria-hidden="true"></div>`;
+  }
+
+  for (let day = 1; day <= daysInMonth; day++) {
+    const iso = `${y}-${String(m + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    const weekday = (firstWeekday + day - 1) % 7;
+    const entries = map[iso] || [];
+    const isToday = iso === todayStr;
+    const isSelected = window._holidaySelectedDates.has(iso);
+    const isFocused = window._holidayFocusedDate === iso;
+
+    const classes = ['holiday-cal-cell'];
+    if (weekday === 0) classes.push('is-sunday-day');
+    if (isToday) classes.push('is-today');
+    if (isFocused) classes.push('is-focused');
+    if (isSelected) classes.push('is-selected');
+
+    let dotsHtml = '';
+    let tooltipParts = [];
+    if (entries.length > 0) {
+      // Prioritas warna latar: Tanggal Merah > Kegiatan Kampus > Cuti Bersama
+      const hasMerah = entries.some(e => e.kategori === 'TANGGAL_MERAH');
+      const hasKampus = entries.some(e => e.kategori === 'KEGIATAN_KAMPUS');
+      const hasCuti = entries.some(e => e.kategori === 'CUTI_BERSAMA');
+      if (hasMerah) classes.push('has-merah');
+      else if (hasKampus) classes.push('has-kampus');
+      else if (hasCuti) classes.push('has-cuti');
+
+      const dotSet = [];
+      if (hasMerah) dotSet.push('<span class="h-dot dot-merah"></span>');
+      if (hasKampus) dotSet.push('<span class="h-dot dot-kampus"></span>');
+      if (hasCuti) dotSet.push('<span class="h-dot dot-cuti"></span>');
+      dotsHtml = dotSet.join('');
+      tooltipParts = entries.map(e => `${e.keterangan} (${e.kampus || 'Semua'})`);
+    }
+
+    const titleAttr = tooltipParts.length > 0
+      ? `${iso}: ${tooltipParts.join(' | ')}`
+      : `${iso} (Klik untuk pilih / lihat detail)`;
+
+    html += `
+      <button type="button" class="${classes.join(' ')}" onclick="window.onHolidayCalendarDayClick('${iso}')" title="${escapeHtml(titleAttr)}">
+        <span class="cal-day-num">${day}</span>
+        <span class="cal-day-dots">${dotsHtml}</span>
+      </button>
+    `;
+  }
+
+  grid.innerHTML = html;
+};
+
+window.renderHolidayDayDetail = function () {
+  const box = document.getElementById('holiday-day-detail-box');
+  if (!box) return;
+
+  const iso = window._holidayFocusedDate;
+  if (!iso) {
+    box.innerHTML = `<div class="holiday-detail-empty">Ketuk tanggal pada kalender untuk melihat detail libur atau menyeleksi beberapa tanggal.</div>`;
+    return;
+  }
+
+  const entries = (window.globalHolidaysMap && window.globalHolidaysMap[iso]) ? window.globalHolidaysMap[iso] : [];
+  const tglFull = typeof formatTanggalIndo === 'function' ? formatTanggalIndo(iso) : iso;
+  const isSelected = window._holidaySelectedDates.has(iso);
+
+  if (entries.length === 0) {
+    box.innerHTML = `
+      <div class="holiday-detail-header">
+        <span class="holiday-detail-date-title">${escapeHtml(tglFull)}</span>
+        <span class="holiday-detail-status-pill is-active-day">${isSelected ? 'Dipilih untuk Libur' : 'Hari Aktif'}</span>
+      </div>
+      <div style="font-size: 0.77rem; color: var(--text-muted); line-height: 1.4;">
+        ${isSelected
+          ? 'Tanggal ini masuk daftar pilihan. Anda bisa ketuk tanggal lain lagi (boleh lompat hari), lalu isi keterangan di bawah dan klik Simpan.'
+          : 'Belum ditandai libur. Ketuk tanggal di kalender untuk memilihnya sebagai hari libur.'}
+      </div>
+    `;
+    return;
+  }
+
+  const itemsHtml = entries.map(h => {
+    const meta = _holidayCategoryMeta(h.kategori);
+    const scopeText = (h.kampus || 'Semua').toLowerCase() === 'semua'
+      ? 'Semua Kampus (Kobar & Thehok)'
+      : `Khusus Kampus ${h.kampus}`;
+    return `
+      <div class="holiday-detail-item">
+        <div class="holiday-detail-item-info">
+          <div class="holiday-detail-badges">
+            <span class="holiday-badge ${meta.badgeCls}">${meta.label}</span>
+            <span class="holiday-badge cat-campus">${escapeHtml(scopeText)}</span>
+          </div>
+          <div class="holiday-detail-desc">${escapeHtml(h.keterangan)}</div>
+          <div class="holiday-detail-meta">Notifikasi WA otomatis berhenti &bull; Ditambahkan oleh: ${escapeHtml(h.created_by || 'Sistem')}</div>
+        </div>
+        <button type="button" class="holiday-del-btn"
+          onclick="window.deleteHolidayAction(${Number(h.id_libur)}, '${escapeHtml(h.keterangan).replace(/'/g, "\\'")}')">
+          Hapus
+        </button>
+      </div>
+    `;
+  }).join('');
+
+  box.innerHTML = `
+    <div class="holiday-detail-header">
+      <span class="holiday-detail-date-title">${escapeHtml(tglFull)}</span>
+      <span class="holiday-detail-status-pill is-holiday">Libur (${entries.length} Catatan)</span>
+    </div>
+    ${itemsHtml}
+  `;
+};
+
+window.renderHolidaySelectedChips = function () {
+  const wrap = document.getElementById('holiday-selected-dates-wrap');
+  const clearBtn = document.getElementById('btn-clear-holiday-selection');
+  const submitBtn = document.getElementById('btn-submit-add-holiday');
+  if (!wrap) return;
+
+  const sortedDates = Array.from(window._holidaySelectedDates).sort();
+  if (clearBtn) clearBtn.style.display = sortedDates.length > 0 ? 'inline-block' : 'none';
+
+  if (submitBtn && !submitBtn.disabled) {
+    submitBtn.textContent = sortedDates.length > 0
+      ? `Simpan ${sortedDates.length} Tanggal Libur`
+      : 'Simpan Hari Libur';
+  }
+
+  if (sortedDates.length === 0) {
+    wrap.innerHTML = `<span class="holiday-selected-hint">Belum ada tanggal dipilih. Ketuk satu atau beberapa tanggal di kalender atas (bisa pilih tanggal tidak berurutan).</span>`;
+    return;
+  }
+
+  wrap.innerHTML = sortedDates.map(d => `
+    <span class="holiday-date-chip">
+      <span>${escapeHtml(_formatShortDateChip(d))}</span>
+      <button type="button" onclick="window.removeSelectedHolidayDate('${d}')" title="Lepas pilihan ${d}" aria-label="Lepas ${d}">&times;</button>
+    </span>
+  `).join('');
+};
+
 window.renderHolidayManagerList = function () {
   const container = document.getElementById('holiday-list-container');
   const countLabel = document.getElementById('holiday-list-count-label');
   if (!container) return;
 
-  const now = new Date();
-  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const todayStr = _getTodayIsoLocal();
   const allItems = window.globalHolidaysList || [];
+  const now = new Date();
+  const y = (window._holidayCalYear !== null) ? window._holidayCalYear : now.getFullYear();
+  const m = (window._holidayCalMonth !== null) ? window._holidayCalMonth : now.getMonth();
+  const monthPrefix = `${y}-${String(m + 1).padStart(2, '0')}`;
 
-  const upcoming = allItems.filter(h => h.tanggal >= todayStr);
-  const past = allItems.filter(h => h.tanggal < todayStr).reverse();
-  const ordered = [...upcoming, ...past];
+  const monthItems = allItems.filter(h => String(h.tanggal || '').startsWith(monthPrefix));
+  const upcomingItems = allItems.filter(h => h.tanggal >= todayStr);
+  const pastItems = allItems.filter(h => h.tanggal < todayStr).reverse();
 
-  if (countLabel) {
-    countLabel.textContent = `Daftar Hari Libur (${upcoming.length} Mendatang / ${allItems.length} Total)`;
+  let listToShow = monthItems;
+  if (window._holidayListFilter === 'upcoming') {
+    listToShow = upcomingItems;
+  } else if (window._holidayListFilter === 'all') {
+    listToShow = [...upcomingItems, ...pastItems];
   }
 
-  if (ordered.length === 0) {
-    container.innerHTML = `<div style="text-align: center; padding: 18px; font-size: 0.82rem; color: var(--text-muted);">Belum ada hari libur terdaftar.</div>`;
+  if (countLabel) {
+    if (window._holidayListFilter === 'month') {
+      countLabel.textContent = `Libur ${HOLIDAY_MONTH_NAMES[m]} ${y} (${monthItems.length})`;
+    } else if (window._holidayListFilter === 'upcoming') {
+      countLabel.textContent = `Libur Mendatang (${upcomingItems.length})`;
+    } else {
+      countLabel.textContent = `Semua Hari Libur (${allItems.length})`;
+    }
+  }
+
+  if (listToShow.length === 0) {
+    const emptyMsg = window._holidayListFilter === 'month'
+      ? `Tidak ada hari libur tercatat di bulan ${HOLIDAY_MONTH_NAMES[m]} ${y}.`
+      : 'Belum ada hari libur terdaftar.';
+    container.innerHTML = `<div class="holiday-detail-empty" style="padding: 14px 6px;">${emptyMsg}</div>`;
     return;
   }
 
-  container.innerHTML = ordered.map(h => {
+  container.innerHTML = listToShow.map(h => {
     const isToday = h.tanggal === todayStr;
     const isPast = h.tanggal < todayStr;
-    const katColor = h.kategori === 'TANGGAL_MERAH' ? '#dc2626' : (h.kategori === 'CUTI_BERSAMA' ? '#d97706' : '#8b5cf6');
-    const katText = h.kategori === 'TANGGAL_MERAH' ? 'Tanggal Merah' : (h.kategori === 'CUTI_BERSAMA' ? 'Cuti Bersama' : 'Kegiatan Kampus');
+    const meta = _holidayCategoryMeta(h.kategori);
     const tglDisp = typeof formatTanggalIndo === 'function' ? formatTanggalIndo(h.tanggal) : h.tanggal;
 
     return `
-      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 9px 11px; border-radius: 9px; border: 1px solid ${isToday ? 'rgba(239,68,68,0.45)' : 'var(--border)'}; background: ${isToday ? 'rgba(239,68,68,0.06)' : 'var(--bg-card)'}; opacity: ${isPast ? '0.62' : '1'};">
-        <div style="min-width: 0; flex: 1;">
-          <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-            <span style="font-size: 0.7rem; font-weight: 700; padding: 2px 6px; border-radius: 5px; background: ${katColor}1a; color: ${katColor};">${katText}</span>
-            <span style="font-size: 0.72rem; font-weight: 600; color: var(--text-muted);">${escapeHtml(h.kampus || 'Semua')}</span>
-            ${isToday ? `<span style="font-size: 0.68rem; font-weight: 800; padding: 1px 6px; border-radius: 4px; background: #dc2626; color: #fff;">HARI INI</span>` : ''}
+      <div class="holiday-list-item-card ${isToday ? 'is-today-item' : ''} ${isPast ? 'is-past-item' : ''}"
+        onclick="window.jumpHolidayCalendarToDate('${escapeHtml(h.tanggal)}')" title="Klik untuk melihat di kalender">
+        <div class="holiday-detail-item-info">
+          <div class="holiday-detail-badges">
+            <span class="holiday-badge ${meta.badgeCls}">${meta.label}</span>
+            <span class="holiday-badge cat-campus">${escapeHtml(h.kampus || 'Semua')}</span>
+            ${isToday ? `<span class="holiday-badge cat-today">HARI INI</span>` : ''}
           </div>
-          <div style="font-weight: 700; font-size: 0.84rem; color: var(--text); margin-top: 3px;">${escapeHtml(h.keterangan)}</div>
-          <div style="font-size: 0.75rem; color: var(--text-muted);">${escapeHtml(tglDisp)} (${escapeHtml(h.tanggal)})</div>
+          <div class="holiday-detail-desc">${escapeHtml(h.keterangan)}</div>
+          <div class="holiday-detail-meta">${escapeHtml(tglDisp)}</div>
         </div>
-        <button type="button" onclick="window.deleteHolidayAction(${Number(h.id_libur)}, '${escapeHtml(h.keterangan).replace(/'/g, "\\'")}')"
-          style="padding: 5px 9px; font-size: 0.75rem; font-weight: 600; border-radius: 6px; border: 1px solid rgba(239,68,68,0.35); background: rgba(239,68,68,0.08); color: #ef4444; cursor: pointer; flex-shrink: 0;">
+        <button type="button" class="holiday-del-btn"
+          onclick="event.stopPropagation(); window.deleteHolidayAction(${Number(h.id_libur)}, '${escapeHtml(h.keterangan).replace(/'/g, "\\'")}')">
           Hapus
         </button>
       </div>
@@ -24291,21 +24583,23 @@ window.selectHolidayCustomOption = function (fieldType, value, label) {
 };
 
 window.submitAddHolidayAction = async function () {
-  const startEl = document.getElementById('holiday-input-start');
-  const endEl = document.getElementById('holiday-input-end');
   const descEl = document.getElementById('holiday-input-desc');
   const catEl = document.getElementById('holiday-input-category');
   const campEl = document.getElementById('holiday-input-campus');
   const btn = document.getElementById('btn-submit-add-holiday');
 
-  const tanggal = startEl ? startEl.value.trim() : '';
-  const tanggal_akhir = endEl ? endEl.value.trim() : '';
+  const selectedDates = Array.from(window._holidaySelectedDates).sort();
   const keterangan = descEl ? descEl.value.trim() : '';
   const kategori = catEl ? catEl.value : 'KEGIATAN_KAMPUS';
   const kampus = campEl ? campEl.value : 'Semua';
 
-  if (!tanggal || !keterangan) {
-    alert('Tanggal mulai dan keterangan libur wajib diisi (contoh: Wisuda UNAMA).');
+  if (selectedDates.length === 0) {
+    alert('Ketuk minimal 1 tanggal pada kalender di atas terlebih dahulu.');
+    return;
+  }
+  if (!keterangan) {
+    alert('Keterangan libur wajib diisi (contoh: Wisuda UNAMA).');
+    if (descEl) descEl.focus();
     return;
   }
 
@@ -24315,8 +24609,8 @@ window.submitAddHolidayAction = async function () {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        tanggal,
-        tanggal_akhir: tanggal_akhir || null,
+        tanggal: selectedDates[0],
+        tanggal_list: selectedDates,
         keterangan,
         kategori,
         kampus
@@ -24325,7 +24619,8 @@ window.submitAddHolidayAction = async function () {
     const json = await res.json();
     if (res.ok && json.status === 'success') {
       if (descEl) descEl.value = '';
-      if (endEl) endEl.value = '';
+      window._holidayFocusedDate = selectedDates[0];
+      window._holidaySelectedDates.clear();
       alert(json.message || 'Hari libur berhasil disimpan.');
       await window.fetchHolidaysData(true);
     } else {
@@ -24334,7 +24629,11 @@ window.submitAddHolidayAction = async function () {
   } catch (err) {
     alert('Terjadi kesalahan jaringan: ' + err.message);
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = 'Simpan Hari Libur'; }
+    if (btn) {
+      btn.disabled = false;
+      const cnt = window._holidaySelectedDates.size;
+      btn.textContent = cnt > 0 ? `Simpan ${cnt} Tanggal Libur` : 'Simpan Hari Libur';
+    }
   }
 };
 

@@ -1202,33 +1202,76 @@
     </div>
 
     <!-- ==================== TAMPILAN KALENDER HARI LIBUR & TANGGAL MERAH (NON-ADMIN) ==================== -->
-    <div id="wa-modal-holidays" class="modal-body" style="display: none; flex-direction: column; gap: 12px; text-align: left;">
-      <div style="padding: 10px 12px; border-radius: 10px; background: rgba(239, 68, 68, 0.08); border: 1px solid rgba(239, 68, 68, 0.25); font-size: 0.8rem; color: var(--text); line-height: 1.45;">
-        Pada tanggal yang terdaftar di bawah ini (Tanggal Merah maupun Libur Kegiatan Kampus seperti Wisuda), <b>notifikasi WhatsApp otomatis akan dihentikan</b> dan banner info libur akan tampil di dashboard web.
+    <div id="wa-modal-holidays" class="modal-body holiday-manager-body" style="display: none;">
+      <div class="holiday-info-note">
+        Tanggal yang ditandai libur di kalender otomatis <b>menghentikan notifikasi WhatsApp</b> dan menampilkan banner info libur di web. Ketuk beberapa tanggal acak sekaligus untuk libur tidak berurutan.
       </div>
 
-      <!-- Form Tambah Hari Libur -->
-      <div style="border: 1.5px solid var(--border); border-radius: 10px; padding: 12px; background: var(--bg-card); display: flex; flex-direction: column; gap: 8px;">
-        <div style="font-weight: 700; font-size: 0.86rem; color: var(--text);">Tambah Hari Libur / Kegiatan Kampus</div>
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
-          <div>
-            <label for="holiday-input-start" style="display: block; font-size: 0.74rem; font-weight: 600; color: var(--text-muted); margin-bottom: 3px;">Tanggal Mulai</label>
-            <input type="date" id="holiday-input-start" style="width: 100%; padding: 8px 10px; border-radius: 8px; border: 1.5px solid var(--border); background: var(--bg-elevated); color: var(--text); font-size: 0.82rem; box-sizing: border-box;">
-          </div>
-          <div>
-            <label for="holiday-input-end" style="display: block; font-size: 0.74rem; font-weight: 600; color: var(--text-muted); margin-bottom: 3px;">Sampai Tanggal (Opsional)</label>
-            <input type="date" id="holiday-input-end" style="width: 100%; padding: 8px 10px; border-radius: 8px; border: 1.5px solid var(--border); background: var(--bg-elevated); color: var(--text); font-size: 0.82rem; box-sizing: border-box;">
+      <!-- 1. KALENDER BULANAN INTERAKTIF -->
+      <div class="holiday-calendar-card">
+        <div class="holiday-cal-toolbar">
+          <button type="button" class="holiday-cal-nav-btn" onclick="window.changeHolidayCalendarMonth(-1)" title="Bulan Sebelumnya" aria-label="Bulan Sebelumnya">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+          </button>
+          <div class="holiday-cal-month-title" id="holiday-cal-month-title">Desember 2026</div>
+          <div class="holiday-cal-toolbar-right">
+            <button type="button" class="holiday-cal-today-btn" onclick="window.jumpHolidayCalendarToToday()" title="Kembali ke bulan ini">Hari Ini</button>
+            <button type="button" class="holiday-cal-nav-btn" onclick="window.changeHolidayCalendarMonth(1)" title="Bulan Berikutnya" aria-label="Bulan Berikutnya">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+            </button>
           </div>
         </div>
-        <input type="text" id="holiday-input-desc" placeholder="Keterangan (contoh: Wisuda UNAMA, Dies Natalis, Tanggal Merah)"
-          style="width: 100%; padding: 9px 10px; border-radius: 8px; border: 1.5px solid var(--border); background: var(--bg-elevated); color: var(--text); font-size: 0.84rem; box-sizing: border-box;">
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
-          <div>
-            <label style="display: block; font-size: 0.74rem; font-weight: 600; color: var(--text-muted); margin-bottom: 3px;">Kategori Libur</label>
-            <div class="custom-select-wrapper" id="wrapper-holiday-category" style="width: 100%;">
-              <div class="custom-select-trigger" tabindex="0" role="button" aria-haspopup="listbox"
-                onclick="toggleCustomSelect('holiday-category', event)" style="width: 100%; box-sizing: border-box;">
-                <span class="custom-select-label" id="label-holiday-category" style="font-size: 0.82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Libur Kegiatan Kampus (Wisuda, dll)</span>
+
+        <div class="holiday-cal-weekdays">
+          <span class="is-sunday">Min</span>
+          <span>Sen</span>
+          <span>Sel</span>
+          <span>Rab</span>
+          <span>Kam</span>
+          <span>Jum</span>
+          <span>Sab</span>
+        </div>
+
+        <div class="holiday-cal-grid" id="holiday-cal-grid">
+          <!-- Sel tanggal dirender dinamis oleh script.js -->
+        </div>
+
+        <div class="holiday-cal-legend">
+          <span class="holiday-legend-item"><span class="h-dot dot-merah"></span>Tanggal Merah</span>
+          <span class="holiday-legend-item"><span class="h-dot dot-kampus"></span>Kegiatan Kampus</span>
+          <span class="holiday-legend-item"><span class="h-dot dot-cuti"></span>Cuti Bersama</span>
+          <span class="holiday-legend-item"><span class="h-dot dot-selected"></span>Dipilih</span>
+        </div>
+      </div>
+
+      <!-- 2. DETAIL HARI YANG DIKLIK PADA KALENDER -->
+      <div class="holiday-day-detail-card" id="holiday-day-detail-box">
+        <div class="holiday-detail-empty">Ketuk tanggal pada kalender untuk melihat detail libur atau menyeleksi beberapa tanggal.</div>
+      </div>
+
+      <!-- 3. FORM TANDAI HARI LIBUR (MULTI-TANGGAL) -->
+      <div class="holiday-form-card">
+        <div class="holiday-form-header">
+          <span class="holiday-form-title">Tandai Tanggal Terpilih sebagai Libur</span>
+          <button type="button" class="holiday-clear-sel-btn" id="btn-clear-holiday-selection" onclick="window.clearSelectedHolidayDates()" style="display: none;">
+            Bersihkan
+          </button>
+        </div>
+
+        <div class="holiday-selected-chips" id="holiday-selected-dates-wrap">
+          <span class="holiday-selected-hint">Belum ada tanggal dipilih. Ketuk satu atau beberapa tanggal di kalender atas.</span>
+        </div>
+
+        <input type="text" id="holiday-input-desc" class="holiday-text-input"
+          placeholder="Keterangan (contoh: Wisuda UNAMA, Dies Natalis, Libur Hari Raya)">
+
+        <div class="holiday-form-grid-2">
+          <div class="holiday-field-col">
+            <label class="holiday-field-label">Kategori Libur</label>
+            <div class="custom-select-wrapper" id="wrapper-holiday-category" style="width: 100%; max-width: 100%;">
+              <div class="custom-select-trigger holiday-select-trigger" tabindex="0" role="button" aria-haspopup="listbox"
+                onclick="toggleCustomSelect('holiday-category', event)">
+                <span class="custom-select-label" id="label-holiday-category">Libur Kegiatan Kampus (Wisuda, dll)</span>
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink: 0;">
                   <polyline points="6 9 12 15 18 9"></polyline>
                 </svg>
@@ -1251,12 +1294,12 @@
             </div>
           </div>
 
-          <div>
-            <label style="display: block; font-size: 0.74rem; font-weight: 600; color: var(--text-muted); margin-bottom: 3px;">Cakupan Kampus</label>
-            <div class="custom-select-wrapper" id="wrapper-holiday-campus" style="width: 100%;">
-              <div class="custom-select-trigger" tabindex="0" role="button" aria-haspopup="listbox"
-                onclick="toggleCustomSelect('holiday-campus', event)" style="width: 100%; box-sizing: border-box;">
-                <span class="custom-select-label" id="label-holiday-campus" style="font-size: 0.82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Semua Kampus (Kobar &amp; Thehok)</span>
+          <div class="holiday-field-col">
+            <label class="holiday-field-label">Cakupan Kampus</label>
+            <div class="custom-select-wrapper" id="wrapper-holiday-campus" style="width: 100%; max-width: 100%;">
+              <div class="custom-select-trigger holiday-select-trigger" tabindex="0" role="button" aria-haspopup="listbox"
+                onclick="toggleCustomSelect('holiday-campus', event)">
+                <span class="custom-select-label" id="label-holiday-campus">Semua Kampus (Kobar &amp; Thehok)</span>
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink: 0;">
                   <polyline points="6 9 12 15 18 9"></polyline>
                 </svg>
@@ -1279,27 +1322,35 @@
             </div>
           </div>
         </div>
-        <button type="button" class="btn btn-primary" id="btn-submit-add-holiday" onclick="window.submitAddHolidayAction()"
-          style="padding: 9px 14px; font-size: 0.84rem; font-weight: 700; border-radius: 8px; cursor: pointer;">
+
+        <button type="button" class="holiday-submit-btn" id="btn-submit-add-holiday" onclick="window.submitAddHolidayAction()">
           Simpan Hari Libur
         </button>
       </div>
 
-      <!-- Daftar Hari Libur Terdaftar -->
-      <div style="display: flex; justify-content: space-between; align-items: center;">
-        <div id="holiday-list-count-label" style="font-weight: 700; font-size: 0.84rem; color: var(--text);">Daftar Hari Libur (0)</div>
-        <button type="button" onclick="window.fetchHolidaysData(true)"
-          style="padding: 4px 10px; font-size: 0.76rem; font-weight: 600; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-elevated); color: var(--text); cursor: pointer;">
-          Refresh
-        </button>
-      </div>
-      <div id="holiday-list-container" style="max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 2px;">
-        <div style="text-align: center; padding: 16px; font-size: 0.82rem; color: var(--text-muted);">Memuat daftar hari libur...</div>
+      <!-- 4. DAFTAR DETAIL HARI LIBUR TERDAFTAR -->
+      <div class="holiday-list-section">
+        <div class="holiday-list-header">
+          <div id="holiday-list-count-label" class="holiday-list-title">Daftar Hari Libur</div>
+          <button type="button" class="holiday-refresh-btn" onclick="window.fetchHolidaysData(true)">
+            Refresh
+          </button>
+        </div>
+
+        <div class="holiday-filter-tabs" role="tablist">
+          <button type="button" class="holiday-filter-tab active" id="holiday-tab-month" onclick="window.setHolidayListFilter('month')">Bulan Ini</button>
+          <button type="button" class="holiday-filter-tab" id="holiday-tab-upcoming" onclick="window.setHolidayListFilter('upcoming')">Mendatang</button>
+          <button type="button" class="holiday-filter-tab" id="holiday-tab-all" onclick="window.setHolidayListFilter('all')">Semua</button>
+        </div>
+
+        <div id="holiday-list-container" class="holiday-list-container">
+          <div class="holiday-detail-empty">Memuat daftar hari libur...</div>
+        </div>
       </div>
 
-      <div style="margin-top: 4px;">
+      <div style="margin-top: 2px; padding-bottom: 6px;">
         <button type="button" class="modal-btn" onclick="window.closeHolidayManagerToMenu()"
-          style="background: var(--text-muted); padding: 10px; width: 100%; min-height: 44px; font-weight: 600;">
+          style="background: var(--text-muted); padding: 11px; width: 100%; min-height: 44px; font-weight: 600;">
           Kembali ke Menu Setting
         </button>
       </div>
